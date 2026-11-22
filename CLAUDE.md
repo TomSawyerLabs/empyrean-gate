@@ -18,3 +18,8 @@ incrementally.
 
 The repo does not conform to default `cargo fmt` or `clippy`, and neither is enforced. Don't
 reformat or lint-fix code you didn't otherwise change.
+
+## Pushing and releases
+
+Pushing `master` is fine. A version tag is different: it cuts a release that running gates
+update themselves to, so ask before tagging, especially near a show.
