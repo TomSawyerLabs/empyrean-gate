@@ -81,6 +81,10 @@ url = "2.5.8"
 uuid = { version = "1.24.1", features = ["v4"] }
 # `std` makes wgpu's error scopes per thread, so patch pipelines can build on
 # a worker (engine/patch_build.rs) without catching the frame loop's errors.
+# Pinned to 29: wgpu 30.0.0 dies with STATUS_ACCESS_VIOLATION inside
+# vkCreateDevice (with or without validation layers) on an Intel UHD Graphics
+# dev machine (driver 30.0.101.1660, Vulkan 1.3.205), where 29 works. Re-test
+# on that driver before moving to 30+.
 wgpu = { version = "29", default-features = false, features = ["std", "wgsl", "vulkan"] }
 
 # macOS has no native Vulkan; wgpu's plain `vulkan` feature is not implemented there

@@ -686,6 +686,31 @@ Useful during pattern development:
 - `bun run screenshots` — regenerate the screenshots in `docs/` from that same
   mock backend, so they never depend on this machine's config or GPU.
 
+### Running the real backend for an end-to-end check
+
+A debug build can run headless with its own config and port, so it never touches
+your real config, a running Gate, or the rig:
+
+```sh
+EMPYREAN_CONFIG="$TEMP/empyrean-test/config.json" EMPYREAN_PORT=9540 RUST_LOG=info \
+  ./src-tauri/target/debug/empyrean-gate.exe --headless > "$TEMP/empyrean-test/backend.log" 2>&1
+```
+
+- A fresh `EMPYREAN_CONFIG` starts from defaults, so sACN output is off and nothing
+  reaches the rig. `EMPYREAN_PORT` keeps it off 9520: a new backend on 9520 takes
+  over a running one (`POST /handover`), so check for an existing `empyrean-gate`
+  process first.
+- Drive it over `ws://127.0.0.1:9540/ws`. Send
+  `{"type":"hello","name":…,"client_id":…,"token":""}` first; status arrives in both
+  `state` and `status` messages (`scripts/e2e-test.ts` shows the protocol). A Bun
+  script works; run it with a leading `./` (`bun ./file.ts`), since without one a
+  dotfile name resolves as a module.
+- Debug builds serve the UI from `../dist`, so `bun run build` first. For page-level
+  checks, a `playwright test` spec with an absolute URL works.
+- On Windows, stop it with PowerShell
+  `Get-Process empyrean-gate | Stop-Process -Force` (Git Bash mangles
+  `taskkill /IM`). The exe is locked while running, so stop it before `cargo build`.
+
 ### The layout gate
 
 CSS has no compile-time notion of "this doesn't fit", and on a touch surface the
@@ -895,6 +920,15 @@ tag the owner pushed. If the key in CI and the key compiled into the binary ever
 stop being a pair, the release **fails** instead of shipping — the workflow
 verifies its own signature against the committed public key, and `cargo test`
 asserts the same pairing.
+
+**Rotating the signing key takes two releases.** Fielded copies verify against the
+key they shipped with, so release N must carry the new `src-tauri/release-signing.pub`
+while still being signed by the old key; only N+1 is signed by the new one. Doing
+both in one release strands every fielded copy for good. Regenerate the two pairing
+guards together when the key changes: the self-check in `release.yml` and
+`updater::tests::the_shipped_public_key_matches_the_signing_key_used_in_ci` (a
+signature over a fixed `0.0.0-keycheck` triple). `plans/ci-security-review.md` has
+the details.
 
 Auto-install being **off by default** remains part of the picture: with it off,
 an operator action stands between any published release and the rig.
