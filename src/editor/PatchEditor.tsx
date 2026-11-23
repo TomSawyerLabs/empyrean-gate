@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -51,6 +52,7 @@ import "./editor.css";
 import { arrangeDoc, DEFAULT_SIZE, type NodeSize } from "./arrange";
 import { ClipPicker } from "./ClipPicker";
 import { CodePanel } from "./CodePanel";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { combinerFor, freeSpot, insertCombiner, type Combiner, type PortRef } from "./combine";
 import { NodeContext, type WireDrag } from "./context";
 import { SHAPE_LABEL, suggestConnections, type Suggestion } from "./connect";
@@ -1577,6 +1579,8 @@ function Editor({
     at: { x: number; y: number };
     flow: { x: number; y: number };
   } | null>(null);
+  // The right-click menu: on a node (`node`), or on empty canvas.
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; node: string | null } | null>(null);
   const docRef = useRef(doc);
   docRef.current = doc;
   const rootRef = useRef(root);
@@ -2334,6 +2338,117 @@ function Editor({
     [mutateDoc],
   );
 
+  // --- right-click menu ---
+
+  const openMenu = useCallback((e: { clientX: number; clientY: number; preventDefault(): void }, node: string | null) => {
+    // Ours instead of the browser's (Reload, Inspect…), wherever it opens.
+    e.preventDefault();
+    const box = canvasRef.current?.getBoundingClientRect();
+    if (!box) return;
+    setChooser(null);
+    setMenu({ at: { x: e.clientX - box.left, y: e.clientY - box.top }, node });
+  }, []);
+  /** A right-click on a node acts on it, or on the whole selection when the
+   * node is part of one; otherwise the node becomes the selection. */
+  const onNodeContextMenu = useCallback(
+    (e: ReactMouseEvent, node: PatchFlowNode) => {
+      if (!node.selected) {
+        setNodes((nds) => nds.map((n) => (n.selected === (n.id === node.id) ? n : { ...n, selected: n.id === node.id })));
+        setSelectedNode(node.id);
+      }
+      openMenu(e, node.id);
+    },
+    [openMenu],
+  );
+  const onPaneContextMenu = useCallback((e: ReactMouseEvent | MouseEvent) => openMenu(e, null), [openMenu]);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // The menu belongs to the canvas it opened on: going elsewhere closes it.
+  // (A new patch being given its id by its first save is not going anywhere.)
+  const menuHome = useRef<{ id: string | undefined; path: string[] }>({ id: undefined, path });
+  useEffect(() => {
+    const was = menuHome.current;
+    menuHome.current = { id: root?.id, path };
+    if (was.path !== path || (was.id !== root?.id && was.id !== "")) setMenu(null);
+  }, [root?.id, path]);
+
+  const menuItems = useMemo((): { title: string; items: MenuItem[] } | null => {
+    if (!menu || !doc) return null;
+    const fit: MenuItem = { label: "Fit to view", run: () => void flow.fitView({ padding: 0.15, duration: 250 }) };
+    if (menu.node === null) {
+      const items: MenuItem[] = [];
+      if (canEdit) {
+        items.push({ label: "Arrange graph", disabled: doc.nodes.length < 2, run: arrangeNodes });
+      }
+      items.push(fit, {
+        label: "Select all",
+        disabled: doc.nodes.length === 0,
+        run: () => setNodes((nds) => nds.map((n) => (n.selected ? n : { ...n, selected: true }))),
+      });
+      if (canEdit) {
+        items.push(
+          { label: "Undo", hint: "Ctrl+Z", divider: true, disabled: !history.current.canUndo, run: undo },
+          { label: "Redo", hint: "Ctrl+Shift+Z", disabled: !history.current.canRedo, run: redo },
+        );
+      }
+      return { title: "Graph", items };
+    }
+    const picked = nodes.filter((n) => n.selected).map((n) => n.id);
+    const ids = picked.includes(menu.node) ? picked : [menu.node];
+    const targets = doc.nodes.filter((n) => ids.includes(n.id));
+    if (targets.length === 0) return null;
+    const one = targets.length === 1 ? targets[0] : null;
+    // The Output is the patch's one way out: it is never copied or removed.
+    const movable = targets.filter((n) => n.kind !== "output").map((n) => n.id);
+    const wired = doc.edges.some((e) => ids.includes(e.from.node) || ids.includes(e.to.node));
+    const allMin = targets.every((n) => n.collapsed);
+    const items: MenuItem[] = [];
+    if (one && one.kind === SUBPATCH_KIND && one.sub !== undefined) {
+      items.push({ label: "Open", hint: "Double-click", run: () => openInsideRef.current(one.id) });
+    }
+    if (canEdit) {
+      items.push(
+        { label: "Duplicate", hint: "Ctrl+D", disabled: movable.length === 0, run: () => duplicateNodes(movable) },
+        {
+          label: allMin ? "Expand" : "Minimize",
+          run: () =>
+            mutateDoc((d) => {
+              for (const n of d.nodes) {
+                if (!ids.includes(n.id)) continue;
+                if (allMin) delete n.collapsed;
+                else n.collapsed = true;
+              }
+            }),
+        },
+        {
+          label: "Disconnect wires",
+          disabled: !wired,
+          run: () =>
+            mutateDoc((d) => {
+              d.edges = d.edges.filter((e) => !ids.includes(e.from.node) && !ids.includes(e.to.node));
+            }),
+        },
+        {
+          label: "Delete",
+          hint: "Del",
+          danger: true,
+          divider: true,
+          disabled: movable.length === 0,
+          run: () => {
+            mutateDoc((d) => {
+              d.nodes = d.nodes.filter((n) => !movable.includes(n.id));
+              d.edges = d.edges.filter((e) => !movable.includes(e.from.node) && !movable.includes(e.to.node));
+              d.exposed = d.exposed.filter((x) => !movable.includes(x.node));
+            });
+            setSelectedNode((sel) => (sel && movable.includes(sel) ? null : sel));
+          },
+        },
+      );
+    }
+    if (items.length === 0) items.push(fit);
+    const label = one ? one.name || registry?.get(one.kind)?.label || "Node" : `${targets.length} nodes`;
+    return { title: label, items };
+  }, [menu, doc, nodes, canEdit, registry, flow, arrangeNodes, duplicateNodes, mutateDoc, undo, redo]);
+
   /** Where a new node lands: centred in the canvas as shown, not the window
    * (a host may give the editor one corner of the page), and clear of the
    * globals card pinned in its corner: the middle of what the card leaves,
@@ -2674,6 +2789,9 @@ function Editor({
               onNodeDragStop={onNodeDragStop}
               onNodeClick={onNodeTap}
               onNodeDoubleClick={onNodeOpen}
+              onNodeContextMenu={onNodeContextMenu}
+              onPaneContextMenu={onPaneContextMenu}
+              onSelectionContextMenu={(e, picked) => picked[0] && openMenu(e, picked[0].id)}
               onConnect={onConnect}
               onConnectStart={onConnectStart}
               onConnectEnd={onConnectEnd}
@@ -2852,6 +2970,9 @@ function Editor({
             >
               {selectedDef.label} settings…
             </button>
+          )}
+          {menu && menuItems && (!compact || sheet === null) && (
+            <ContextMenu key={`${menu.at.x},${menu.at.y}`} at={menu.at} title={menuItems.title} items={menuItems.items} onClose={closeMenu} />
           )}
           {chooser && (!compact || sheet === null) && (
             <ConnectChooser
