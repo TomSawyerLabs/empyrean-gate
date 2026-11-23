@@ -341,6 +341,10 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   compile; a crossfade asked for meanwhile starts when the new patch is
   ready (`plans/seamless-patch-swap.md`). The
   editor has undo/redo (Ctrl+Z / Ctrl+Shift+Z) and duplicate (Ctrl+D).
+  A right-click (or a long press) on a node offers Duplicate, Minimize,
+  Disconnect wires and Delete, for the whole selection when the node is part
+  of one; on empty canvas it offers Arrange graph, Fit to view, Select all,
+  Undo and Redo.
   Dropping a second wire on an input that already has one puts a combiner
   between them (a Blend for colour fields, Field math for grey ones, Merge
   events, Math for numbers; the old wire underneath). A Blend is a layer
