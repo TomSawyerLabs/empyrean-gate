@@ -1,5 +1,9 @@
 # One look model — everything the rig can show is a patch
 
+**SUPERSEDED 2026-12-13 by `plans/live-patches-and-ai.md`**, which keeps this
+plan's target model and binding decisions, names it "patch" rather than
+"look", and replaces the step order below.
+
 ## Goal
 
 Cameron, 2026-09-12: the layer stack, patches, scene studies, saved stacks,
