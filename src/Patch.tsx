@@ -10,12 +10,14 @@ import {
   savePatchToDisk,
   type GlobalControl,
   type PatchDoc,
+  type PatchEditorHandle,
   type CodeReference,
   type PatchNodeType,
   type PatchStatus,
   type PatchStore,
 } from "@empyrean-gate/patch-web/editor";
 import { getMiniHub } from "./miniPreview";
+import { canEditPatches } from "./NowPlaying";
 import { SubmissionsDrawer } from "./PatchSubmissions";
 import { describeSlowFrame, hitchesNow, slowFrame } from "./frameTiming";
 import { useGate, useThrottled } from "./state";
@@ -40,8 +42,18 @@ function gateStore(client: GateClient): PatchStore {
   };
 }
 
-export default function Patch() {
+/** `request`: a patch to land on (the now-playing chip, a fork just made),
+ *  even when the editor already has another one open. */
+export default function Patch({ request }: { request: { id: string; n: number } | null }) {
   const { client, config, status, connected } = useGate();
+  const editor = useRef<PatchEditorHandle>(null);
+  // The first request is where the editor opens; later ones move it.
+  const [initialLocation] = useState(() => (request ? { patch: request.id, path: [] } : null));
+  const firstRequest = useRef(request?.n);
+  useEffect(() => {
+    if (!request || request.n === firstRequest.current) return;
+    editor.current?.navigate({ patch: request.id, path: [] });
+  }, [request]);
   const store = useMemo(() => gateStore(client), [client]);
   const [registry, setRegistry] = useState<PatchNodeType[] | null>(null);
   const [presets, setPresets] = useState<PatchDoc[]>([]);
@@ -55,9 +67,7 @@ export default function Patch() {
   const openInEditor = useRef<(doc: PatchDoc, asNew?: boolean) => void>(() => {});
 
   // Editing works only where the backend will accept it: loopback connections.
-  const canEdit =
-    client.httpBase.startsWith("http://127.0.0.1") ||
-    client.httpBase.startsWith("http://localhost");
+  const canEdit = canEditPatches(client);
 
   // Palette (from the backend registry) and presets, once connected.
   useEffect(() => {
@@ -178,6 +188,8 @@ export default function Patch() {
         return json;
       }}
       ready={connected}
+      editorRef={editor}
+      initialLocation={initialLocation}
       activeId={config?.active_patch ?? null}
       status={patchStatus}
       canEdit={canEdit}
@@ -231,6 +243,18 @@ export default function Patch() {
               }}
             >
               Import…
+            </button>
+          )}
+          {canEdit && doc?.id && (
+            <button
+              aria-label={
+                doc.id === config?.active_patch
+                  ? "Fork: put a copy on air in this one's place and open it"
+                  : "Fork: make a copy of this patch and open it"
+              }
+              onClick={() => client.patchFork(doc.id, doc.id === config?.active_patch)}
+            >
+              ⑂ Fork
             </button>
           )}
           {doc && (

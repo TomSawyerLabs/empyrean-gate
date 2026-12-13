@@ -309,6 +309,14 @@ pub enum ClientMsg {
     PatchActivate {
         id: Option<String>,
     },
+    /// Copy patch `id` as a new patch named "<name> (fork)", answered with
+    /// `ServerMsg::PatchForked`. With `activate`, the fork goes on air at once
+    /// and, when `id` is the patch on air, takes its place without a
+    /// crossfade, carrying on from its timers and phases. Loopback only.
+    PatchFork {
+        id: String,
+        activate: bool,
+    },
     /// Play an EXPOSED param of the ACTIVE patch. Unlike the editing messages
     /// this is open to every client — it's the phone-facing play surface —
     /// and it never rebuilds the pipeline. Persisted to the patch file.
@@ -556,6 +564,11 @@ pub enum ServerMsg {
     /// One full patch document (reply to `PatchGet` / echo after `PatchSave`).
     Patch {
         patch: Box<PatchDoc>,
+    },
+    /// Reply to `PatchFork`: the new copy, and the id it was copied from.
+    PatchForked {
+        patch: Box<PatchDoc>,
+        source: String,
     },
     /// An exposed param of the active patch changed (broadcast, so every play
     /// surface and the editor stay in sync without re-shipping the graph).

@@ -212,6 +212,34 @@ button.patch-chip {
   text-transform: uppercase;
   opacity: 0.85;
 }
+/* The now-playing chip: what kind of thing is on air, then its name. */
+.now-chip-what {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.now-chip.layers {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+}
+.now-chip.game {
+  border-color: rgba(70, 220, 170, 0.5);
+  background: rgba(70, 220, 170, 0.12);
+}
+.now-card {
+  max-width: 340px;
+}
+.now-card-title {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.now-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
 .conn.ok {
   background: #123524;
   color: var(--ok);

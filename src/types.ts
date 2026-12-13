@@ -1133,6 +1133,7 @@ export type ServerMsg =
   | { type: "preview_queue"; position: number }
   | { type: "patches"; patches: PatchSummary[] }
   | { type: "patch"; patch: PatchDoc }
+  | { type: "patch_forked"; patch: PatchDoc; source: string }
   | { type: "patch_param_changed"; node: string; param: string; value: number }
   | { type: "discovery"; result: DiscoveryResult }
   | { type: "public_state"; state: PublicSnapshot }

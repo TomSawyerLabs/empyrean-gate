@@ -396,9 +396,19 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   stack renders when no patch is active); nineteen built-in presets seed the
   palette, each laid out as ⇆ Arrange leaves it (`bun run arrange-presets`
   in `packages/patch-web`).
-  While a patch is on air a **◆ chip in the top bar names it on every tab** (red
-  with "fallback" if it failed to build and the stack is covering) — tap it to
-  jump to the editor.
+  A **now-playing chip in the top bar says what is on air, on every tab**: ◆ the
+  patch (red with "fallback" if it failed to build and the stack is covering),
+  ▤ the layer stack (the saved stack, scene or show cue it matches, else its
+  layer count) or 🎮 the game. On a patch it opens a card: **Open in editor**
+  lands on that patch even when the editor has another one open, and **⑂ Fork
+  & edit live** saves a copy ("<name> (fork)") and puts it on air in the
+  original's place without a crossfade, the copy carrying on from the
+  original's timers and phases, so nothing on the array moves; then it opens
+  the copy, whose edits show live while the original stays as it was. The
+  editor's **⑂ Fork** does the same for the patch it shows (a plain copy when
+  that one is not on air). Protocol: `patch_fork { id, activate }` →
+  `patch_forked { patch, source }`; loopback only, like every patch edit
+  (`plans/now-playing-patch.md`).
   **Nothing reaches the output unless it is wired**: effects a node fires,
   effects from pads/keys/taps (Triggered effects) and pen strokes (Touch
   strokes) show only through Render effects / Render points wired into the

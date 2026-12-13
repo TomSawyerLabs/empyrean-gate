@@ -4,6 +4,7 @@ import GateCanvas, { type GatePreviewSource } from "./GateCanvas";
 import ReadyLayerEditor from "./ReadyLayerEditor";
 import { SCENE_PRESETS, type ScenePreset } from "./scenes";
 import { DjLinkEffectsEditor } from "./Settings";
+import { stackName } from "./NowPlaying";
 import { useGate } from "./state";
 import { defaultLayer, LAYER_KINDS, LAYER_LABELS, type LayerKind, type PreviewMeta, type SavedStack } from "./types";
 
@@ -22,11 +23,6 @@ function stackFromScene(scene: ScenePreset): SavedStack {
     dj_link_effects: defaultDjLinkEffects(),
   };
 }
-
-// What is on air is what gets named: layers switched off (the default stack
-// ships a shelf of them) don't stop a stack from being "Original Gate".
-const signature = (layers: SavedStack["layers"]) =>
-  JSON.stringify(layers.filter((layer) => layer.enabled));
 
 export default function Ready() {
   const { client, config, status } = useGate();
@@ -64,10 +60,7 @@ export default function Ready() {
 
   const ready = config.ready_stack;
   const saved = config.saved_stacks ?? [];
-  const programSignature = signature(config.layers);
-  const programName = saved.find((stack) => signature(stack.layers) === programSignature)?.name
-    ?? SCENE_PRESETS.find((scene) => signature(scene.layers) === programSignature)?.name
-    ?? (config.active_patch ? "Active patch" : "Live composition");
+  const programName = stackName(config) ?? (config.active_patch ? "Active patch" : "Live composition");
   const prepare = (stack: SavedStack) => client.prepareStack(structuredClone(stack));
   const updateReady = (patch: Partial<SavedStack>) => ready && prepare({ ...ready, ...patch });
   const updateLayer = (index: number, layer: SavedStack["layers"][number]) => ready && updateReady({

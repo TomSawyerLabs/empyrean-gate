@@ -2183,6 +2183,37 @@ pub(crate) fn apply_patch_param(
     Ok(())
 }
 
+/// `PatchFork`: copy a saved patch or a built-in, and with `activate` put the
+/// copy on air. A fork of the patch on air replaces it without a crossfade
+/// and inherits its running state (`SharedState::patch_fork`), so nothing on
+/// the array moves; any other fork crossfades in like an activation.
+fn fork_patch(state: &SharedState, id: &str, activate: bool) -> Result<patch::PatchDoc, String> {
+    let dir = patch::store::patches_dir();
+    let source = patch::store::load(&dir, id).or_else(|e| {
+        patch::presets::presets()
+            .into_iter()
+            .find(|p| p.id == id)
+            .cloned()
+            .ok_or(e)
+    })?;
+    if activate {
+        // Refuse before saving, as activation would.
+        patch::codegen::compile(&source)?;
+    }
+    let fork = patch::store::fork(&dir, &source)?;
+    if activate {
+        let on_air = state.config.read().active_patch.as_deref() == Some(id);
+        if on_air {
+            *state.patch_fork.lock() = Some((fork.id.clone(), id.to_string()));
+        } else {
+            state.request_render_transition();
+        }
+        let new_id = fork.id.clone();
+        state.update_config(move |c| c.active_patch = Some(new_id));
+    }
+    Ok(fork)
+}
+
 pub(crate) fn record_performance(state: &SharedState, msg: &ClientMsg, is_loopback: bool) {
     use crate::config::{PerformanceAction as A, PerformanceEvent};
     let patch_for_config = matches!(msg, ClientMsg::SetConfig { .. })
@@ -2966,6 +2997,39 @@ async fn handle_msg(
                 None => {
                     state.request_render_transition();
                     state.update_config(|c| c.active_patch = id);
+                }
+            }
+        }
+        ClientMsg::PatchFork { id, activate } => {
+            if !addr.ip().is_loopback() {
+                return patch_edit_denied(tx).await;
+            }
+            match fork_patch(state, &id, activate) {
+                Ok(fork) => {
+                    if activate {
+                        // A recording replays the fork going on air.
+                        record_performance(
+                            state,
+                            &ClientMsg::PatchActivate {
+                                id: Some(fork.id.clone()),
+                            },
+                            true,
+                        );
+                    }
+                    let _ = send_json(
+                        tx,
+                        &ServerMsg::PatchForked {
+                            patch: Box::new(fork),
+                            source: id,
+                        },
+                    )
+                    .await;
+                    let _ = state.events.send(ServerMsg::Patches {
+                        patches: patch::store::list(&patch::store::patches_dir()),
+                    });
+                }
+                Err(message) => {
+                    let _ = send_json(tx, &ServerMsg::Error { message }).await;
                 }
             }
         }

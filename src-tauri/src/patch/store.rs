@@ -172,6 +172,32 @@ pub fn delete(dir: &Path, id: &str) -> Result<(), String> {
     fs::remove_file(&path).map_err(|e| format!("delete {}: {e}", path.display()))
 }
 
+/// Save a copy of `source` as a new patch: a fresh id and the first free name
+/// of "<name> (fork)", "<name> (fork 2)", … (a fork of a fork counts on from
+/// the same base rather than stacking suffixes).
+pub fn fork(dir: &Path, source: &PatchDoc) -> Result<PatchDoc, String> {
+    let taken: Vec<String> = list(dir).into_iter().map(|p| p.name).collect();
+    let mut doc = source.clone();
+    doc.id = String::new();
+    doc.name = fork_name(&source.name, &taken);
+    save(dir, &mut doc)?;
+    Ok(doc)
+}
+
+fn fork_name(name: &str, taken: &[String]) -> String {
+    let name = name.trim();
+    let base = name
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once(" (fork"))
+        .filter(|(_, n)| n.is_empty() || n.trim().parse::<u32>().is_ok())
+        .map_or(name, |(b, _)| b);
+    let base = if base.is_empty() { "Untitled" } else { base };
+    (1..)
+        .map(|k| if k == 1 { format!("{base} (fork)") } else { format!("{base} (fork {k})") })
+        .find(|n| !taken.iter().any(|t| t.eq_ignore_ascii_case(n)))
+        .expect("an unused name")
+}
+
 fn find(dir: &Path, id: &str) -> Option<(PathBuf, PatchDoc)> {
     read_all(dir).into_iter().find(|(_, d)| d.id == id)
 }
@@ -350,6 +376,29 @@ mod tests {
         assert_eq!(list(dir).len(), 1);
         assert!(load(dir, &a.id).is_err());
         assert!(delete(dir, &a.id).is_err());
+    }
+
+    #[test]
+    fn a_fork_is_a_new_patch_with_the_next_free_name() {
+        let tmp = TempDir::new("fork");
+        let dir = &tmp.0;
+        let mut a = sample("Warm Wash");
+        save(dir, &mut a).unwrap();
+
+        let f1 = fork(dir, &a).unwrap();
+        assert_ne!(f1.id, a.id);
+        assert_eq!(f1.name, "Warm Wash (fork)");
+        assert_eq!(f1.nodes.len(), a.nodes.len());
+        // A fork of the fork counts on from the same base.
+        let f2 = fork(dir, &f1).unwrap();
+        assert_eq!(f2.name, "Warm Wash (fork 2)");
+        let f3 = fork(dir, &a).unwrap();
+        assert_eq!(f3.name, "Warm Wash (fork 3)");
+        assert_eq!(load(dir, &a.id).unwrap().name, "Warm Wash", "the source is untouched");
+        assert_eq!(list(dir).len(), 4);
+
+        assert_eq!(fork_name("Odd (forked)", &[]), "Odd (forked) (fork)");
+        assert_eq!(fork_name("  ", &[]), "Untitled (fork)");
     }
 
     #[test]

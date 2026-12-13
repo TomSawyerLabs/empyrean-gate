@@ -238,6 +238,32 @@ const activePatch = new WeakMap<object, string | null>();
 /// then, so the rest of the app sees the single status it always has.
 const statusBeats = new WeakMap<object, ReturnType<typeof setInterval>>();
 let mintedPatches = 0;
+
+type MockSocket = { send(data: string): unknown };
+/// Put a patch on air (or take it off with null), as `patch_activate` does.
+function activateMockPatch(ws: MockSocket, id: string | null) {
+  activePatch.set(ws, id);
+  clearInterval(statusBeats.get(ws));
+  statusBeats.delete(ws);
+  if (id != null) {
+    const patch = () => overrides.get(clients.get(ws) ?? "") ?? {};
+    statusBeats.set(
+      ws,
+      setInterval(() => {
+        ws.send(JSON.stringify({ type: "status", status: { ...status, patch_active: true, ...patch() } }));
+      }, 500),
+    );
+  }
+  const configPatch = configOverrides.get(clients.get(ws) ?? "") ?? {};
+  ws.send(
+    JSON.stringify({
+      type: "state",
+      config: { ...config, ...configPatch, active_patch: id },
+      status: { ...status, patch_active: id != null },
+    }),
+  );
+}
+
 const library = (ws: object) => {
   let lib = patchLibraries.get(ws);
   if (!lib) patchLibraries.set(ws, (lib = new Map()));
@@ -783,27 +809,27 @@ const server = Bun.serve({
           ws.send(JSON.stringify({ type: "patches", patches: patchSummaries(ws) }));
           break;
         }
-        case "patch_activate": {
-          activePatch.set(ws, msg.id ?? null);
-          clearInterval(statusBeats.get(ws));
-          statusBeats.delete(ws);
-          if (msg.id != null) {
-            const patch = () => overrides.get(clients.get(ws) ?? "") ?? {};
-            statusBeats.set(
-              ws,
-              setInterval(() => {
-                ws.send(JSON.stringify({ type: "status", status: { ...status, patch_active: true, ...patch() } }));
-              }, 500),
-            );
+        case "patch_fork": {
+          // The gate's copy: a fresh id, "<name> (fork)", and with `activate`
+          // on air at once (the real engine also carries the running state over).
+          const source = library(ws).get(msg.id);
+          if (!source) {
+            ws.send(JSON.stringify({ type: "error", message: `no patch with id ${msg.id}` }));
+            break;
           }
-          const configPatch = configOverrides.get(clients.get(ws) ?? "") ?? {};
-          ws.send(
-            JSON.stringify({
-              type: "state",
-              config: { ...config, ...configPatch, active_patch: msg.id ?? null },
-              status: { ...status, patch_active: msg.id != null },
-            }),
-          );
+          const base = source.name.replace(/ \(fork(?: \d+)?\)$/, "") || "Untitled";
+          const taken = new Set([...library(ws).values()].map((d) => d.name.toLowerCase()));
+          let name = `${base} (fork)`;
+          for (let k = 2; taken.has(name.toLowerCase()); k++) name = `${base} (fork ${k})`;
+          const fork = { ...structuredClone(source), id: `mock-patch-${++mintedPatches}`, name };
+          library(ws).set(fork.id, fork);
+          if (msg.activate) activateMockPatch(ws, fork.id);
+          ws.send(JSON.stringify({ type: "patch_forked", patch: fork, source: msg.id }));
+          ws.send(JSON.stringify({ type: "patches", patches: patchSummaries(ws) }));
+          break;
+        }
+        case "patch_activate": {
+          activateMockPatch(ws, msg.id ?? null);
           break;
         }
       }

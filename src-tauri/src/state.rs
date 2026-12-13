@@ -633,6 +633,10 @@ pub struct SharedState {
     /// Bumped when any patch file changes (save/delete), so the engine rebuilds
     /// the active patch's pipeline even though the config didn't change.
     pub patch_epoch: AtomicU32,
+    /// A fork put on air in place of the patch it copies, as (fork id, source
+    /// id): the engine hands the fork the source's running timers and phases
+    /// when it installs it, so the swap does not show (plans/now-playing-patch.md).
+    pub patch_fork: Mutex<Option<(String, String)>>,
     /// Explicit renderer changes bump this so the engine can snapshot the
     /// outgoing bus before applying the new layer stack or patch.
     pub render_transition_epoch: AtomicU64,
@@ -845,6 +849,7 @@ impl SharedState {
             config_save: Mutex::new(()),
             config_epoch: AtomicU32::new(0),
             patch_epoch: AtomicU32::new(0),
+            patch_fork: Mutex::new(None),
             render_transition_epoch: AtomicU64::new(0),
             ready_take_epoch: AtomicU64::new(0),
             transition_min_secs: AtomicU32::new(0),

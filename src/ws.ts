@@ -532,6 +532,11 @@ export class GateClient {
   patchActivate(id: string | null) {
     this.send({ type: "patch_activate", id });
   }
+  /** Copy a patch (answered with `patch_forked`); `activate` puts the copy
+   *  on air, in place of the original when that is the one playing. */
+  patchFork(id: string, activate: boolean) {
+    this.send({ type: "patch_fork", id, activate });
+  }
   /** Play an exposed param of the active patch — allowed from any client. */
   patchParam(node: string, param: string, value: number) {
     this.send({ type: "patch_param", node, param, value });

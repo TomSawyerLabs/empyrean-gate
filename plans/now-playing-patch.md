@@ -2,49 +2,59 @@
 
 ## Goal
 
-From anywhere in the UI, see which patch is on air, jump straight to it in the
-editor, and with one click make a copy of it that goes on air in its place, so
-edits to the copy are live while the original stays untouched.
+From anywhere in the UI, see what is on air, jump straight to it in the editor,
+and with one click make a copy of it that goes on air in its place, so edits to
+the copy are live while the original stays untouched.
 
-## What exists (2026-12-12)
+## Decisions (user, 2026-12-12)
 
-- **◆ chip** in the top bar (`PatchChip`, `src/App.tsx`): names the patch on air,
-  red "fallback" if it failed to build. Admins can tap it to switch to the Patch tab.
-  - Renders nothing when no patch is on air (layer stack, scene, game), so it is
-    invisible most of the time and easy to miss when it does appear.
-  - On a narrow window it moves into the ☰ menu (`styles.css` ~4690).
-  - Tapping it only switches tabs. The editor reopens the live patch only when
-    nothing is open; if the Patch tab already shows another patch, the tap does nothing.
-- **Patch tab** (`PatchEditor.tsx`): ▶ Activate / ■ Deactivate, status dot that
-  says when some other patch is on air (`elsewhere`).
-- **Copying**: only built-ins have "Make a copy to edit" (`forkBuiltin`). Your own
-  patches have no copy / fork / save-as; Import and playground submissions use
-  `open(doc, asNew)` internally.
-- **Control tab** `PatchParamsPanel`: "Patch — <name>" with the exposed knobs.
-- Activation (`PatchActivate`, `server.rs`) validates, then crossfades
-  (`request_render_transition`).
+- The chip **always** shows what is playing: patch, layer stack or game.
+- **Fork & edit live** puts the fork on air right away.
 
-## Proposal (awaiting a yes)
+## What existed before (2026-12-12)
 
-1. **◆ chip → Now playing**: tapping it opens a small inline popover (no new page):
-   patch name, **Open in editor** (always lands on the on-air patch, even when the
-   Patch tab has another one open) and **Fork & edit live**.
-2. **Fork** in the editor toolbar for any saved patch (and the existing built-in copy
-   path reuses it): saves "<name> (fork)" with a new id and opens it.
-3. **Fork & edit live**: fork, then activate the fork. The graph is identical, so the
-   swap should carry timers and phases rather than crossfade (check
-   `plans/seamless-patch-swap.md` adoption) so nothing visibly jumps.
+- `PatchChip` (`src/App.tsx`) named the patch on air and rendered **nothing** otherwise.
+  In the user's photo the layer stack was on air (five layers on Live), so there was no chip at all.
+- A tap only switched tabs. The editor reopened the live patch only when nothing was
+  open, so with another patch open the tap did nothing.
+- Only built-ins could be copied ("Make a copy to edit").
 
-## Open questions
+## Built
 
-1. When no patch is on air, should the chip still show what is playing (scene,
-   game, layer stack) with a way to start a patch from it? Recommendation: yes,
-   label only ("Layers", scene name, game name); no fork for those.
-2. Fork & edit live: put the fork on air immediately (recommended), or open it and
-   wait for ▶ Activate?
+1. `src/NowPlaying.tsx`: `NowPlayingChip` replaces `PatchChip` in the top bar and the
+   narrow ☰ menu. ◆ patch / ▤ layers (show cue, saved stack or scene name, else layer
+   count) / 🎮 game. Patch → card (`QuickPopover`): **Open in editor**, **⑂ Fork & edit
+   live** (Gate machine only). Layers: a label. Game: opens Games.
+   `stackName` / `canEditPatches` moved here (Ready and Patch use them).
+2. `App.tsx`: `patchRequest {id, n}` → `Patch request` → editor `initialLocation` on
+   mount, `editorRef.navigate` after. A `patch_forked` reply (sent only to the asker)
+   opens the copy.
+3. Backend: `ClientMsg::PatchFork { id, activate }` → `ServerMsg::PatchForked { patch, source }`
+   (`server.rs fork_patch`, `patch::store::fork`: fresh id, "<name> (fork)", "(fork 2)"…;
+   built-ins too). On-air fork: no crossfade, `SharedState::patch_fork` tells the engine
+   to `adopt_state` from the source runtime (node id + kind match, so all of it). Other
+   forks with `activate` crossfade like an activation. Performance recording logs it as
+   a `PatchActivate` of the fork.
+4. Editor toolbar **⑂ Fork** (Patch.tsx): forks the open patch, live if it is on air.
+5. Mock backend `patch_fork`; `tests/now-playing.spec.ts`; store unit test.
+
+## Findings / gotchas
+
+- What the photo showed was the **layer stack**, not a patch. Forking *that* into an
+  editable patch needs the Classic Stack converter (`plans/one-look-model.md` step 3,
+  not built). The chip names the stack; it offers no fork for it.
+- Another thread (settings / "why are the lights dark?") was editing App.tsx, Ready.tsx,
+  server.rs, protocol.rs, engine/mod.rs, state.rs at the same time: this work was
+  verified in a throwaway worktree and committed by hunk.
+- That thread journals `patch_activate` via `state.recorder.event(...)`. Once it lands,
+  `fork_patch` with `activate` should journal the same way, so "why are the lights
+  dark?" names who put a fork on air.
+- Port 9561 was another thread's mock backend: run Playwright with `CI=1` (no server
+  reuse) on a port checked free.
 
 ## Progress
 
-- [x] Survey what exists
-- [ ] Approval of the proposal
-- [ ] Implement 1–3, tests, README
+- [x] Survey; proposal approved
+- [x] Chip, fork protocol + engine adoption, editor Fork, tests, README
+- [ ] Journal fork activation once the recorder API is committed (see findings)
+- [ ] Try on the gate: fork the patch on air and watch for any jump
