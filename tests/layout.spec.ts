@@ -328,6 +328,29 @@ for (const viewport of VIEWPORTS) {
       ).toEqual([]);
     });
 
+    // The "Why dark?" panel at its fullest: a verdict with a fix, the cause of
+    // the drop, the strip, the whole chain and the event list.
+    test("why dark panel fits", async ({ page }) => {
+      const clientId = `layout-why-dark-${viewport.name}`;
+      await page.addInitScript(
+        (id) => localStorage.setItem("empyrean-client-id", id),
+        clientId,
+      );
+      await page.request.post(`/mock/dark?client=${clientId}`, { data: { scenario: "output_off" } });
+      await page.goto("/#live");
+      await expect(page.locator('.app[data-connected="yes"]')).toBeAttached();
+      await page.locator(".why-dark-btn").click();
+      await expect(page.locator(".why-dark-drop")).toBeVisible();
+      await page.waitForTimeout(250);
+
+      const problems = await overflows(page, false);
+      expect(
+        problems,
+        `Clipped or overflowing regions in the Why dark? panel at ${viewport.width}x${viewport.height}:\n` +
+          problems.map((p) => `  [${p.axis}] ${p.element} — ${p.detail}`).join("\n"),
+      ).toEqual([]);
+    });
+
     // The Diagnose tab's "Where sACN goes" list with every box state, the longest
     // notes and errors, shared and unrouted universes, a pin and ignored entries.
     test("diagnose tab fits with controller routing", async ({ page }) => {

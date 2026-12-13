@@ -4853,6 +4853,15 @@ button:disabled {
   .topbar > .ghost.report-btn .btn-label {
     display: none;
   }
+  /* Why dark? survives too, icon only: the question comes from whoever is
+     standing in front of a dark rig, usually holding a phone. */
+  .topbar > .ghost.why-dark-btn {
+    display: inline-flex;
+    padding: 6px 10px;
+  }
+  .topbar > .ghost.why-dark-btn .btn-label {
+    display: none;
+  }
   /* Seven tabs across a phone wrapped onto two 42px rows and still cropped their
      own labels. They move into the corner menu; the row they cost goes back to
      the array. */
@@ -7168,4 +7177,163 @@ button.hue-swatch-button[aria-expanded="true"] {
 }
 .guardrail-rates .field-row input {
   width: 7em;
+}
+
+/* ---- Why dark? (WhyDark.tsx) ---- */
+
+.why-dark-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.why-dark-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.why-dark-btn.is-dim .why-dark-dot { background: #f5b041; }
+.why-dark-btn.is-dark .why-dark-dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(255, 92, 122, 0.25); }
+.why-dark-btn.is-unknown .why-dark-dot { background: var(--muted); }
+.why-dark-btn.is-standby .why-dark-dot { background: var(--accent); }
+.why-dark-btn.is-dark { border-color: var(--danger); color: #fff; }
+
+.modal.why-dark-modal {
+  width: min(720px, calc(100vw - 24px));
+  max-width: none;
+  align-items: stretch;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  text-align: left;
+}
+
+.why-dark-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.why-dark-head h2 { margin: 0; text-align: left; }
+
+.why-dark-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 12px 0 8px;
+  padding: 12px 14px;
+  border: 1px solid #332a55;
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.why-dark-verdict p {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.why-dark-verdict.is-lit { border-left-color: var(--ok); }
+.why-dark-verdict.is-dim { border-left-color: #f5b041; }
+.why-dark-verdict.is-dark { border-left-color: var(--danger); }
+.why-dark-verdict.is-standby { border-left-color: var(--accent); }
+
+.why-dark-drop { margin: 0 0 8px; }
+
+.why-dark-strip { margin: 8px 0 4px; }
+
+.why-dark-strip svg {
+  display: block;
+  width: 100%;
+  height: 90px;
+  border: 1px solid #30284f;
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.why-dark-strip figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.why-dark-strip figcaption > :first-child,
+.why-dark-strip figcaption > :last-child { white-space: nowrap; }
+.why-dark-strip figcaption > :nth-child(2) { text-align: center; }
+
+.why-dark-gap { fill: rgba(255, 92, 122, 0.18); }
+.why-dark-mean { fill: rgba(56, 209, 194, 0.25); }
+.why-dark-max { fill: none; stroke: var(--accent2); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.why-dark-tick line { stroke: rgba(232, 230, 244, 0.35); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.why-dark-tick text { fill: var(--muted); font-size: 9px; }
+.why-dark-drop-line { stroke: var(--danger); stroke-width: 2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+
+.why-dark-modal h3 {
+  margin: 8px 0 0;
+  text-align: left;
+  font-size: 13px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.why-dark-chain,
+.why-dark-events {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.why-dark-link {
+  display: grid;
+  grid-template-columns: auto 110px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.why-dark-link-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.why-dark-link.is-dim .why-dark-link-dot { background: #f5b041; }
+.why-dark-link.is-dark .why-dark-link-dot { background: var(--danger); }
+.why-dark-link.is-info .why-dark-link-dot { background: var(--accent); }
+.why-dark-link.is-dark { box-shadow: inset 0 0 0 1px rgba(255, 92, 122, 0.45); }
+.why-dark-link-label { font-weight: 600; }
+.why-dark-link-detail { min-width: 0; overflow-wrap: anywhere; }
+
+.why-dark-events li {
+  display: grid;
+  grid-template-columns: 22px 150px minmax(0, 1fr);
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.why-dark-events li.cause { background: rgba(255, 92, 122, 0.14); }
+.why-dark-event-n { color: var(--muted); text-align: right; }
+.why-dark-event-ago { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 700px) {
+  .why-dark-link { grid-template-columns: auto minmax(0, 1fr); }
+  .why-dark-link-detail,
+  .why-dark-link > button { grid-column: 2; }
+  .why-dark-events li { grid-template-columns: 22px minmax(0, 1fr); }
+  .why-dark-events li > :last-child { grid-column: 2; }
 }

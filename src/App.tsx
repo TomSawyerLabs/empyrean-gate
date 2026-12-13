@@ -8,6 +8,7 @@ import { loadSelectedLiveColor } from "./liveColors";
 import Media from "./Media";
 import Replay from "./Replay";
 import ReportModal from "./Report";
+import WhyDarkPanel, { WhyDarkButton } from "./WhyDark";
 import Settings from "./settings/Settings";
 import Diagnose from "./Diagnose";
 import { contenders, peerLabel, peerVerdict, severity } from "./sacnPeers";
@@ -1007,6 +1008,7 @@ export default function App() {
   const [tab, setTab] = useState<TabId>(tabFromHash);
   const [showConnect, setShowConnect] = useState(false);
   const [showReport, setShowReport] = useState(false);
+  const [showWhyDark, setShowWhyDark] = useState(false);
   const [savedVisible, setSavedVisible] = useState(false);
   const [showMode, setShowMode] = useShowMode(config?.update.leave_show_at);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1174,6 +1176,8 @@ export default function App() {
         </nav>
         <span className="spacer" />
         <span className={`saved-chip ${savedVisible ? "show" : ""}`}>✓ saved</span>
+        {/* Admin only: the light report and every fix are show control. */}
+        {admin && <WhyDarkButton onOpen={() => setShowWhyDark(true)} />}
         <button
           className="ghost report-btn"
           aria-label="Report"
@@ -1420,6 +1424,7 @@ export default function App() {
       )}
       {showConnect && <ConnectModal onClose={() => setShowConnect(false)} />}
       {showReport && <ReportModal onClose={() => setShowReport(false)} />}
+      {showWhyDark && admin && <WhyDarkPanel onClose={() => setShowWhyDark(false)} />}
       <CloseGuard />
       <DisconnectedOverlay disabled={visibleTab === "replay"} />
     </div>

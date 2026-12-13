@@ -1079,6 +1079,31 @@ through the normal shutdown, which sends E1.31 stream termination rather than
 leaving the rig on its last look. Switching output off asks the same way. With
 output off, neither asks.
 
+## Why are the lights dark?
+
+The dot in the top bar (admin devices, every tab, show mode too) is green when
+the rig is lit, amber when something is dimming it, red when it is dark, and
+purple on a spare that is following the show machine. Click it for the answer:
+
+- **The verdict**: the first broken link, named, with a one-tap fix where there
+  is one (turn output on, disarm test mode, master to 100%, all layers on, or a
+  link to the setting).
+- **"Went dark 3.9 s ago — Layout test turned sACN output off"**: the last
+  lit → dark moment in the past 30 s and the recorded action that explains it,
+  with the device that did it.
+- **A 30 s strip** of the level actually on the wire (brightest channel and
+  average), not-sending stretches in red, and numbered ticks for the events
+  listed below it.
+- **The chain** from the GPU to the rig: engine, output switch, holds (startup,
+  following a leader, split brain, a closed window, handover), the wire, other
+  sACN sources, the show (test mode, DJ LINK master-drop blackout, master,
+  layers, audio-follow, a game or a patch), and the measured level.
+
+The preview is never the evidence: it is taken before the output fade, gamma and
+every sACN gate, so it can look lit while the wire is dark. The backend measures
+the wire (`status.light_path`) and keeps the 30 s history and cause journal
+(`light_report`); the reasoning is `src/lightDiagnosis.ts`.
+
 ## Touch screens
 
 The Gate machine's display is multi-touch, and several fingers can draw or trigger

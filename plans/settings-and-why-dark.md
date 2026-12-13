@@ -20,7 +20,25 @@
 
 ## Decisions already made
 
-_(none yet — see Open questions)_
+Answered 2026-12-12:
+
+- Sections Rig / Sound / Access / System, as proposed. **Get a Neon review** of the result
+  (`public-facing-review` skill).
+- Layers editor → Control. Debug panels → Test, **and rename Test → "Diagnose"** (hash
+  `#test` keeps working as an alias).
+- "Why dark?" as proposed: computed verdict + chain + 30 s strip, topbar button. Settings
+  first, then this (backend part runs in parallel in a delegate).
+- Simplifications as proposed (Advanced disclosures, Redundancy role choice, Public floor
+  collapse).
+
+### Backend contract for "Why dark?" (delegate builds it)
+
+- `status.light_path` (small, every status): `sending`, `holds{startup, follower,
+  split_brain, close_grace, leaving, silent_stop}`, `effective_master`,
+  `master_drop_latched`, `audio_follow`, `output_fade`, `level{max, mean}` (wire-side),
+  `since_secs{<gate>: secs}` for each gate's last change.
+- Admin request `light_report` → reply with `now` (as above), `history` (10 Hz, 30 s,
+  `{ago_ms, max, mean, sending}`) and `journal` (30 s, `{ago_ms, kind, detail, client?}`).
 
 ## Proposal A: Settings
 
@@ -91,6 +109,12 @@ event nearest the drop is named in the verdict.
 
 ## Findings / gotchas
 
+- `src/whyDark.ts` beside `src/WhyDark.tsx` breaks `tsc` on Windows (TS1261: names
+  differing only in case); the logic module is `lightDiagnosis.ts`.
+- The diagnosis reads `status.sacn_enabled`, not `config.output.enabled`: the mock's
+  scenarios (and a client holding stale config) only agree with status.
+- A global `.ok` class colours text green; state classes on the panel are `is-<state>`.
+
 - All sACN hard gates meet in one line: `engine/mod.rs` `sending = cfg.output.enabled &&
   !sacn_hold && !peer_hold && !close_grace && !leaving`. The peer pulse already computes
   "sending" (`server.rs`) but sends it only to peer links.
@@ -104,18 +128,46 @@ event nearest the drop is named in the verdict.
   are not on it. The master-drop trigger is only in the DJ LINK debug log, and its release
   nowhere.
 - No continuous controller reachability check exists; `sacn_error` is overwritten each frame.
+- Backend built (35f5a38). The engine samples the chain at 10 Hz after each frame
+  (`state.light`); the meter reads the frames actually sent, so a window with no send while
+  sending (a low rate cap) repeats the last frame, and not sending reads 0.
+- Gate flips are attributed by looking back 3 s on the timeline for an operator action
+  that sets that gate (`lightpath::explains`): `sacn`/`config.output_enabled` → output,
+  `test_mode`, `game_mode`, `patch_activate`; `sending` inherits output's operator. So the
+  journal omits those operator kinds (and play input), the `gate` entry carries the name.
+- `holds.silent_stop` is an engine-held state (stopped silently, not yet sending again),
+  not the raw `sacn_silent_stop` one-shot, which is consumed on the next sending edge.
+- sACN errors flicker per frame (discovery only fails when due), so they journal as
+  episodes: start, and recovery after 5 s clear. sACN rivals journal on appear / gone /
+  start winning / start merging / stop contending; "gone" lands `PEER_TIMEOUT` late.
+- `layers_live` counts the layers dispatched to the GPU; it means nothing while a patch is
+  on air. `effective_master` and friends read 0 until the engine's first sample (GPU down).
+- Fork + activate (`PatchFork`) does not write a `patch_activate` timeline entry, so a
+  fork going on air flips `patch_active` (only if none was on air) without a name.
+- End-to-end on the real backend (port 9540, unicast to 127.0.0.1): output on → sending
+  with level max 0.98 / mean 0.21; off → both gates journaled with the probe's name,
+  `since_secs` for `output_enabled` and `sending`.
 
 ## Progress
 
 - [x] Inventory Settings panels and dark/dim causes
-- [ ] Decisions (Open questions)
-- [ ] A: sub-sections + hash routes
-- [ ] A: moves to Control / Test
-- [ ] A: simplifications
-- [ ] B: wire meter + `light_path` status (Rust, tests)
-- [ ] B: cause journal
-- [ ] B: panel + topbar button, mock backend data, layout gate
-- [ ] README / screenshots
+- [x] Decisions (Open questions)
+- [x] A: sub-sections + hash routes (`src/settings/`, `#settings/<section>`, last section remembered)
+- [x] A: moves — layer stack editor to Control (`#control/layers`), debug panels to Diagnose (`#test` aliases it)
+- [x] A: simplifications (sACN Advanced, Redundancy role, Public floor collapse, Clients Advanced)
+- [x] A: Neon review applied; layout gate + behavior specs green; committed 8f5b413
+  (Neon items not taken: Diagnose section chips, Clients guardrail `<select>` → chips,
+  phone toggle-row wrapping, Audio-source × wrap — pre-existing, out of scope)
+- [x] B: wire meter + `light_path` status (Rust, tests): `src-tauri/src/lightpath.rs`,
+  35f5a38; client types, `useGate().requestLightReport()` and mock scenarios
+  (`MOCK_DARK`, `POST /mock/dark`) 446c0f5
+- [x] B: cause journal (Report timeline, events kept 32 s; kinds in
+  `docs/report-bundle.md` and on `LightJournalEntry` in `src/types.ts`), 35f5a38
+- [x] B: panel + topbar button (`src/WhyDark.tsx`), reasoning in `src/lightDiagnosis.ts`
+  (unit-tested), `tests/why-dark.spec.ts`, layout gate case
+- [ ] B: Neon review applied
+- [x] README (Why are the lights dark?)
+- [ ] `docs/settings.png` regenerated, pushed
 
 ## Open questions
 
