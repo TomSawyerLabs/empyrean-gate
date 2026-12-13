@@ -44,6 +44,12 @@ where this plan says otherwise.
   ring.
 - No official Rust SDK: the backend calls the Messages API over raw HTTP with
   the `reqwest` it already has.
+- **An agent tool layer already exists** in TypeScript:
+  `packages/patch-web/src/agent/` (`createPatchApi(host)`: guide, node types,
+  presets, get/set/validate, `edit(ops)`, `snapshot`, `link`; `patchTools`
+  as JSON-Schema tool definitions), served to the browser's agent over
+  WebMCP in the playground and over stdio MCP by the `empyrean-patch` CLI.
+  The gate app's own UI does not host it.
 
 ## Decisions already made (don't re-ask)
 
@@ -87,9 +93,9 @@ opening, the follower.
    discrete dwell on quantized params and rate integration, as autopilot
    does today). Any patch, including one an agent just wrote, evolves with
    no wiring. The show-level walk depth/speed multiply in, as now.
-2. **`walk` and `autopilot` nodes** for patches that want it wired
-   (one-look-model step 2): Walk = OU scalar; Autopilot = N gray-code on/off
-   targets with `min_on` and `period`, for bringing Blend layers in and out.
+2. **An `autopilot` node** for patches that want it wired: N gray-code
+   on/off targets with `min_on` and `period`, faded, for bringing Blend
+   layers in and out. (A wired walk is Random in Walk or Smooth mode.)
 3. **Idle rotation.** After N minutes with no operator input (setting), the
    show moves through a pool of patches tagged *ambient*: shuffle bag with
    a no-recent window, so the order never repeats; each entry gets fresh
@@ -118,17 +124,20 @@ opening, the follower.
   `low` for knob tweaks and `medium` for building, streaming, prompt cache
   on the system prompt + node reference, server-side refusal fallback on).
 
-### C.2 Tools
+### C.2 Tools: one tool layer, three hosts
 
-- `list_patches`, `get_patch(id)` (doc + build status + errors)
-- `node_reference(kinds?)`: the registry (ports, params, ranges,
-  descriptions) and the Code node reference, cached in the prompt
-- `edit_patch(ops[])`: add/remove node, connect/disconnect, set param,
-  expose/drift a knob, set Code body; atomic, validated, one undo step
-- `build(id)`: compile off-air, return errors with node ids and lines
-- `look(id, seconds?)`: PNG frames of the ring (and the minis) so the model
-  can see what it made
-- `put_on_air(id, crossfade)` and `put_on_ready(id)`, under the policy in C.5
+The existing agent API is the tool set. To keep one source of truth while
+the loop runs in Rust, move its logic that isn't host-specific (the edit
+ops, the guide text) into `crates/empyrean-patch` (`agent` module) and have
+the TypeScript API call it through the wasm build, as it already does for
+validation. Then the playground (WebMCP), the CLI (MCP) and the gate backend
+offer the same tools with the same names, schemas and descriptions.
+
+- Existing: guide, node types, presets, get / set / validate, `edit(ops)`,
+  `snapshot` (on the gate: the engine's own renderer, not WebGPU).
+- Gate-only additions: `list_patches`, `build` (off-air, with the swap's
+  errors), `put_on_air` / `put_on_ready` under the policy in C.5, and a
+  drift op (expose a knob with a drift amount).
 
 ### C.3 Talking to it
 
@@ -175,9 +184,9 @@ opening, the follower.
 
 ## Plan / steps (each shippable and show-safe)
 
-1. [ ] **(current)** **Drift on exposed knobs + `walk` / `autopilot` nodes** (B.1, B.2).
+1. [ ] **(current)** **Drift on exposed knobs + an `autopilot` node** (B.1, B.2).
        Move the OU / dwell / gray-code code from the engine into the patch
-       runtime.
+       runtime. (Random's Walk / Smooth modes already cover a wired walk.)
 2. [ ] **Stack → patch converter** (`crates/empyrean-patch`): layers + scene
        masters → PatchDoc; pixel-diff every scene study and the default stack
        both ways in engine-smoke. Scene studies become generated presets.
@@ -199,6 +208,11 @@ opening, the follower.
 
 - The Messages API takes images but no audio (2026-12-13), hence local STT.
 - The repo is public, so a compiled-in key would ship in every release.
+- Selects are baked into the shader as constants, so drift applies to
+  Number knobs only; a Select change is a rebuild.
+- Random already has Walk and Smooth modes (Brownian with pull-back,
+  Perlin over time), so a separate `walk` node would duplicate it; step 1
+  adds drift on exposed knobs and an `autopilot` node only.
 - Whisper and the render share the GPU: measure frame hitches while
   transcribing before step 4 ships (the hitch meter already exists).
 
