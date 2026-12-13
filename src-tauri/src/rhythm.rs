@@ -32,9 +32,9 @@ const CLOCKS_PER_BEAT: f64 = 24.0;
 const CLOCK_TIMEOUT: Duration = Duration::from_millis(500);
 const RESCAN_EVERY: Duration = Duration::from_secs(2);
 const PRO_DJ_LINK_MAGIC: &[u8; 10] = b"Qspt1WmJOL";
-const PRO_DJ_LINK_DISCOVERY_PORT: u16 = 50_000;
-const PRO_DJ_LINK_BEAT_PORT: u16 = 50_001;
-const PRO_DJ_LINK_STATUS_PORT: u16 = 50_002;
+pub(crate) const PRO_DJ_LINK_DISCOVERY_PORT: u16 = 50_000;
+pub(crate) const PRO_DJ_LINK_BEAT_PORT: u16 = 50_001;
+pub(crate) const PRO_DJ_LINK_STATUS_PORT: u16 = 50_002;
 const MAX_DETAIL_SAMPLES: usize = 1_200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

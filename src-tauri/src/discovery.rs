@@ -36,11 +36,11 @@ use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::time::{Duration, Instant};
 
-const LEGACY_PORT: u16 = 49150;
-const DISCPROT_PORT: u16 = 49151;
+pub(crate) const LEGACY_PORT: u16 = 49150;
+pub(crate) const DISCPROT_PORT: u16 = 49151;
 const DISCPROT_REQUEST_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 251, 1);
 const DISCPROT_REPLY_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 251, 2);
-const SACN_PORT: u16 = 5568;
+pub(crate) const SACN_PORT: u16 = 5568;
 const SACN_DISCOVERY_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 250, 214);
 
 /// Reply opcode of a legacy Advatek discovery packet (`0x01` is the request we

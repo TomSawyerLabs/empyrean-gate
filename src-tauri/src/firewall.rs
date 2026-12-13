@@ -51,20 +51,43 @@ pub fn rule_missing(port: u16) -> bool {
     }
 }
 
-#[cfg(windows)]
-fn rule_name() -> &'static str {
-    "Empyrean Gate"
-}
+const RULE_NAME: &str = "Empyrean Gate";
 
-/// Inbound UDP the show machine must admit: controller discovery (49150,
-/// 49151), sACN discovery (5568), and PRO DJ LINK (50000–50002). Listed
-/// singly, not as a range, so the check can match each one in `LocalPort`.
-#[cfg(windows)]
-const UDP_PORTS: [u16; 6] = [49150, 49151, 5568, 50000, 50001, 50002];
+/// Inbound UDP the show machine must admit: controller discovery, sACN
+/// discovery, and PRO DJ LINK, taken from the listeners' own constants so a
+/// moved port moves here too. Listed singly, not as a range, so the check can
+/// match each one in `LocalPort`.
+const UDP_PORTS: [u16; 6] = [
+    crate::discovery::LEGACY_PORT,
+    crate::discovery::DISCPROT_PORT,
+    crate::discovery::SACN_PORT,
+    crate::rhythm::PRO_DJ_LINK_DISCOVERY_PORT,
+    crate::rhythm::PRO_DJ_LINK_BEAT_PORT,
+    crate::rhythm::PRO_DJ_LINK_STATUS_PORT,
+];
 
 /// None = could not determine (treat as present; never nag on uncertainty).
 #[cfg(windows)]
 fn rule_exists_windows(port: u16) -> Option<bool> {
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().replace('\'', "''"))
+        .unwrap_or_default();
+    let output = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &check_command(port, &exe),
+        ])
+        .output()
+        .ok()?;
+    Some(output.status.success())
+}
+
+/// The PowerShell check behind [`rule_missing`]: exits 0 only when the machine
+/// policy is complete. `exe` must already have its single quotes doubled.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn check_command(port: u16, exe: &str) -> String {
     // Query structured PowerShell objects instead of searching localized netsh
     // prose for the port digits (which could mistake 19520 for 9520 and ignored
     // direction, action, protocol, and remote-address scope).
@@ -73,15 +96,12 @@ fn rule_exists_windows(port: u16) -> Option<bool> {
     // plants program-scoped BLOCK rules that override it (block beats allow),
     // and as long as NotifyOnListen is on, the next self-update can be blocked
     // the same way. All three conditions gate the same Authorize click.
-    let exe = std::env::current_exe()
-        .map(|p| p.to_string_lossy().replace('\'', "''"))
-        .unwrap_or_default();
     let udp_ports = UDP_PORTS
         .iter()
         .map(|p| format!("'{p}'"))
         .collect::<Vec<_>>()
         .join(",");
-    let command = format!(
+    format!(
         "if (Get-NetFirewallProfile | Where-Object {{ $_.NotifyOnListen -eq 'True' }}) {{ exit 1 }} \
          $blocked = @(Get-NetFirewallApplicationFilter | \
            Where-Object {{ $_.Program -eq '{exe}' }} | Get-NetFirewallRule | \
@@ -100,18 +120,36 @@ fn rule_exists_windows(port: u16) -> Option<bool> {
            if ($p.Protocol -eq 'UDP' -and \
                @(@({udp_ports}) | Where-Object {{ $local -notcontains $_ }}).Count -eq 0) {{ $udp = $true }} \
          }}; if ($tcp -and $udp) {{ exit 0 }}; exit 1",
-        name = rule_name(),
-    );
-    let output = std::process::Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &command,
-        ])
-        .output()
-        .ok()?;
-    Some(output.status.success())
+        name = RULE_NAME,
+    )
+}
+
+/// The elevated script behind [`authorize`]: the firewall rules plus the rest
+/// of the machine policy (see the module docs).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn authorize_script(port: u16) -> String {
+    let udp_ports = UDP_PORTS.map(|p| p.to_string()).join(",");
+    format!(
+        "netsh advfirewall firewall delete rule name=\"{name}\" | Out-Null\r\n\
+         netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow \
+         protocol=TCP localport={port} remoteip=localsubnet profile=any\r\n\
+         $fw = $LASTEXITCODE\r\n\
+         netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow \
+         protocol=UDP localport={udp_ports} remoteip=localsubnet profile=any | Out-Null\r\n\
+         $wu = 'HKLM\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings'\r\n\
+         reg add $wu /v ActiveHoursStart /t REG_DWORD /d 15 /f | Out-Null\r\n\
+         reg add $wu /v ActiveHoursEnd /t REG_DWORD /d 9 /f | Out-Null\r\n\
+         reg add $wu /v SmartActiveHoursState /t REG_DWORD /d 0 /f | Out-Null\r\n\
+         $eu = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI'\r\n\
+         reg add $eu /v AllowEdgeSwipe /t REG_DWORD /d 0 /f | Out-Null\r\n\
+         Get-NetFirewallApplicationFilter | \
+           Where-Object {{ $_.Program -like '*empyrean-gate*' }} | Get-NetFirewallRule | \
+           Where-Object {{ $_.Action -eq 'Block' }} | \
+           Remove-NetFirewallRule -ErrorAction SilentlyContinue\r\n\
+         netsh advfirewall set allprofiles settings inboundusernotification disable | Out-Null\r\n\
+         exit $fw\r\n",
+        name = RULE_NAME,
+    )
 }
 
 /// Create/replace the allow rule, elevating via UAC (one prompt, on the machine
@@ -126,28 +164,7 @@ pub fn authorize(port: u16) -> anyhow::Result<()> {
         // failed inside the hidden elevated window). A script file parses its
         // own contents, so quoting survives. Delete any stale rule (old port)
         // first, then add — both inside ONE elevated shell so UAC appears once.
-        let udp_ports = UDP_PORTS.map(|p| p.to_string()).join(",");
-        let script = format!(
-            "netsh advfirewall firewall delete rule name=\"{name}\" | Out-Null\r\n\
-             netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow \
-             protocol=TCP localport={port} remoteip=localsubnet profile=any\r\n\
-             $fw = $LASTEXITCODE\r\n\
-             netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow \
-             protocol=UDP localport={udp_ports} remoteip=localsubnet profile=any | Out-Null\r\n\
-             $wu = 'HKLM\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings'\r\n\
-             reg add $wu /v ActiveHoursStart /t REG_DWORD /d 15 /f | Out-Null\r\n\
-             reg add $wu /v ActiveHoursEnd /t REG_DWORD /d 9 /f | Out-Null\r\n\
-             reg add $wu /v SmartActiveHoursState /t REG_DWORD /d 0 /f | Out-Null\r\n\
-             $eu = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\EdgeUI'\r\n\
-             reg add $eu /v AllowEdgeSwipe /t REG_DWORD /d 0 /f | Out-Null\r\n\
-             Get-NetFirewallApplicationFilter | \
-               Where-Object {{ $_.Program -like '*empyrean-gate*' }} | Get-NetFirewallRule | \
-               Where-Object {{ $_.Action -eq 'Block' }} | \
-               Remove-NetFirewallRule -ErrorAction SilentlyContinue\r\n\
-             netsh advfirewall set allprofiles settings inboundusernotification disable | Out-Null\r\n\
-             exit $fw\r\n",
-            name = rule_name(),
-        );
+        let script = authorize_script(port);
         // A fixed filename in a user-writable temp directory can be replaced in
         // the gap before elevation. Use an unpredictable create-new file and sync
         // it before asking the elevated process to read it.
@@ -192,5 +209,39 @@ pub fn authorize(port: u16) -> anyhow::Result<()> {
     {
         let _ = port;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every inbound UDP listener a show depends on. Adding a listener means
+    /// adding it here and to `UDP_PORTS`; PRO DJ LINK was once missed and the
+    /// decks went unheard behind a "fully authorized" firewall.
+    const REQUIRED_UDP: [u16; 6] = [49150, 49151, 5568, 50000, 50001, 50002];
+
+    #[test]
+    fn the_rule_covers_every_required_udp_port() {
+        for port in REQUIRED_UDP {
+            assert!(UDP_PORTS.contains(&port), "UDP {port} is not in the rule");
+        }
+    }
+
+    #[test]
+    fn authorize_opens_the_operator_port_and_every_udp_port() {
+        let script = authorize_script(9520);
+        assert!(script.contains("protocol=TCP localport=9520 remoteip=localsubnet"));
+        assert!(script.contains(
+            "protocol=UDP localport=49150,49151,5568,50000,50001,50002 remoteip=localsubnet"
+        ));
+    }
+
+    #[test]
+    fn the_check_requires_the_operator_port_and_every_udp_port() {
+        let check = check_command(9520, "C:\\gate.exe");
+        assert!(check.contains("$local -contains '9520'"));
+        assert!(check.contains("@('49150','49151','5568','50000','50001','50002')"));
+        assert!(check.contains("if ($tcp -and $udp) { exit 0 }"));
     }
 }

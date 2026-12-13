@@ -452,6 +452,12 @@ function RhythmPanel({ config }: { config: AppConfig }) {
           )}
           {!rhythm.pro_dj_link_simulated && (
             <>
+              {status?.firewall_pending && (
+                <p className="warn">
+                  Windows Firewall hasn't been authorized, so it drops the decks' packets on UDP
+                  50000–50002. Use <b>Authorize</b> in the banner at the top, on the Gate machine.
+                </p>
+              )}
               <label className="field-row">
                 <span>DJ network interface</span>
                 <select
