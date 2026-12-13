@@ -13,8 +13,9 @@ use midir::{Ignore, MidiInput, MidiInputConnection};
 use network_interface::{NetworkInterface, NetworkInterfaceConfig};
 use prodjlink_rs::dbserver::client::Client as DbClient;
 use prodjlink_rs::dbserver::message::MessageType as DbMessageType;
+use prodjlink_rs::data::cue::{parse_nexus_entries, parse_nxs2_entries, rekordbox_color};
 use prodjlink_rs::{
-    BeatGrid, CueList, CueType, DataReference, DeviceNumber, TrackMetadata, TrackSourceSlot,
+    BeatGrid, ColorItem, CueEntry, CueType, DataReference, DeviceNumber, TrackMetadata, TrackSourceSlot,
     WaveformDetail, WaveformPreview, WaveformStyle,
 };
 use socket2::{Domain, Protocol, Socket, Type};
@@ -1749,6 +1750,34 @@ fn link_device_number(packet: &[u8]) -> Option<u8> {
     .then_some(packet[0x21])
 }
 
+fn cue_info(cue: CueEntry) -> ProDjLinkCueInfo {
+    // Hot cues carry an embedded RGB, else a code in rekordbox's hot cue
+    // palette; memory points and loops carry an id in the 8-colour palette.
+    let rgb = match cue.hot_cue_number {
+        Some(_) => cue.color_rgb.or_else(|| cue.color_id.and_then(rekordbox_color)),
+        None => cue
+            .color_id
+            .and_then(|id| ColorItem::for_id(id.into()))
+            .and_then(|item| item.color),
+    };
+    ProDjLinkCueInfo {
+        kind: match cue.cue_type {
+            CueType::MemoryPoint => "memory",
+            CueType::HotCue => "hot_cue",
+            CueType::Loop if cue.hot_cue_number.is_some() => "hot_loop",
+            CueType::Loop => "loop",
+        }
+        .into(),
+        hot_cue_number: cue.hot_cue_number,
+        position_ms: cue.position_ms,
+        loop_end_ms: cue.loop_end_ms,
+        comment: cue.comment.unwrap_or_default(),
+        color: rgb
+            .map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
+            .unwrap_or_default(),
+    }
+}
+
 fn slot_label(slot: u8) -> &'static str {
     match slot {
         1 => "CD",
@@ -1968,11 +1997,20 @@ async fn fetch_track_info(request: MetadataRequest) -> Result<ProDjLinkTrackInfo
     };
     let metadata_items = query.metadata(&mut client).await?;
     let metadata = TrackMetadata::from_menu_items(data_ref, &metadata_items);
-    let cues = client
-        .simple_request(DbMessageType::CueListExtReq, query.cue_list_ext_args())
+    // Nxs2 and later players answer CUE_LIST_EXT (a blob of variable-size
+    // entries in ms, with comments and colours); older ones only the Nexus
+    // list (36-byte entries in half-frames).
+    let cues = match query
+        .blob(&mut client, DbMessageType::CueListExtReq, query.cue_list_ext_args())
         .await
-        .ok()
-        .map(|response| CueList::from_menu_items(&[response]));
+    {
+        Some(bytes) => parse_nxs2_entries(&bytes).ok(),
+        None => query
+            .blob(&mut client, DbMessageType::CueListReq, query.cue_list_args())
+            .await
+            .and_then(|bytes| parse_nexus_entries(&bytes).ok()),
+    }
+    .unwrap_or_default();
     let beat_grid = query
         .blob(&mut client, DbMessageType::BeatGridReq, query.beat_grid_args())
         .await
@@ -2038,37 +2076,7 @@ async fn fetch_track_info(request: MetadataRequest) -> Result<ProDjLinkTrackInfo
                 .collect()
         })
         .unwrap_or_default();
-    let cues = cues
-        .map(|list| {
-            list.entries
-                .into_iter()
-                .map(|cue| {
-                    let color = cue
-                        .color_rgb
-                        .map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
-                        .or_else(|| {
-                            cue.color
-                                .map(|c| format!("#{:02x}{:02x}{:02x}", c.red, c.green, c.blue))
-                        })
-                        .unwrap_or_default();
-                    ProDjLinkCueInfo {
-                        kind: match cue.cue_type {
-                            CueType::MemoryPoint => "memory",
-                            CueType::HotCue => "hot_cue",
-                            CueType::Loop if cue.hot_cue_number.is_some() => "hot_loop",
-                            CueType::Loop => "loop",
-                        }
-                        .into(),
-                        hot_cue_number: cue.hot_cue_number,
-                        position_ms: cue.position_ms,
-                        loop_end_ms: cue.loop_end_ms,
-                        comment: cue.comment.unwrap_or_default(),
-                        color,
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let cues = cues.into_iter().map(cue_info).collect();
     let beat_grid: Vec<ProDjLinkBeatGridEntry> = beat_grid
         .map(|grid| {
             grid.entries
@@ -3247,5 +3255,90 @@ mod tests {
             .map(|d| d.name)
             .collect();
         assert_eq!(names, vec![SIM_PLAYER_NAME, SIM_PLAYER_NAME]);
+    }
+
+    /// One CUE_LIST_EXT entry as beat-link reads it: size, hot cue number
+    /// @4, kind @6 (1 cue, 2 loop), ms @12 and @16, memory colour id @0x22,
+    /// comment size @0x48 with UTF-16LE text @0x4a, then the hot cue colour
+    /// code and RGB at comment size + 0x4e.
+    fn nxs2_cue(
+        hot: u8,
+        kind: u8,
+        ms: u32,
+        end_ms: u32,
+        colour_id: u8,
+        comment: &str,
+        hot_colour: [u8; 4],
+    ) -> Vec<u8> {
+        let mut text: Vec<u8> = comment.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        if !text.is_empty() {
+            text.extend([0, 0]);
+        }
+        let size = 0x52 + text.len();
+        let mut entry = vec![0u8; size];
+        entry[0..4].copy_from_slice(&(size as u32).to_le_bytes());
+        entry[4] = hot;
+        entry[6] = kind;
+        entry[12..16].copy_from_slice(&ms.to_le_bytes());
+        entry[16..20].copy_from_slice(&end_ms.to_le_bytes());
+        entry[0x22] = colour_id;
+        entry[0x48..0x4a].copy_from_slice(&(text.len() as u16).to_le_bytes());
+        entry[0x4a..0x4a + text.len()].copy_from_slice(&text);
+        let colour = 0x4e + text.len();
+        entry[colour..colour + 4].copy_from_slice(&hot_colour);
+        entry
+    }
+
+    #[test]
+    fn cue_lists_read_the_ext_blob_and_the_nexus_fallback() {
+        let blob: Vec<u8> = [
+            nxs2_cue(1, 1, 32_000, 0, 0, "Drop", [0x2a, 0xe6, 0x28, 0x28]),
+            nxs2_cue(2, 1, 48_000, 0, 0, "", [0x16, 0, 0, 0]),
+            nxs2_cue(0, 1, 1_500, 0, 5, "", [0; 4]),
+            nxs2_cue(0, 2, 64_000, 72_000, 0, "", [0; 4]),
+        ]
+        .concat();
+        let cues: Vec<ProDjLinkCueInfo> = parse_nxs2_entries(&blob)
+            .unwrap()
+            .into_iter()
+            .map(cue_info)
+            .collect();
+        let summary: Vec<_> = cues
+            .iter()
+            .map(|c| {
+                (
+                    c.kind.as_str(),
+                    c.hot_cue_number,
+                    c.position_ms,
+                    c.loop_end_ms,
+                    c.comment.as_str(),
+                    c.color.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("hot_cue", Some(1), 32_000, None, "Drop", "#e62828"),
+                // No embedded RGB: the code's colour in rekordbox's palette.
+                ("hot_cue", Some(2), 48_000, None, "", "#28e214"),
+                ("memory", None, 1_500, None, "", "#00ff00"),
+                ("loop", None, 64_000, Some(72_000), "", ""),
+            ]
+        );
+
+        // Nexus: 36-byte entries, loop flag @0, cue flag @1, hot cue @2,
+        // positions in half-frames (1/150 s).
+        let mut nexus = vec![0u8; 36];
+        nexus[1] = 1;
+        nexus[2] = 3;
+        nexus[12..16].copy_from_slice(&300u32.to_le_bytes());
+        let cues: Vec<_> = parse_nexus_entries(&nexus)
+            .unwrap()
+            .into_iter()
+            .map(cue_info)
+            .collect();
+        assert_eq!(cues.len(), 1);
+        assert_eq!((cues[0].hot_cue_number, cues[0].position_ms), (Some(3), 2_000));
     }
 }

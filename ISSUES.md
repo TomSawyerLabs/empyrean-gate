@@ -116,14 +116,3 @@ on 2026-10-17 (ports now carry their shape in `aria-label`); the rest remain.
   change scenes by hand while it runs; watch the game through the handoff.
 - **Why it matters:** the game, which should sit unchanged over whatever
   the scene does, dips toward black for the handoff's length.
-
-## DJ LINK cue lists are parsed as menu items, not the CUE_LIST_EXT blob
-
-`fetch_track_info` (`src-tauri/src/rhythm.rs`) sends `CUE_LIST_EXT_REQ` and
-hands the single reply to prodjlink-rs's `CueList::from_menu_items`. Real
-players answer with one `CUE_LIST_EXT` message whose cues are a binary blob
-(argument 3, entry count at 4; layout in djl-analysis `track_metadata.html`
-and beat-link's `CueList`), so a real deck's hot cues and memory points come
-back empty. Seen 2026-12-12 while reframing the dbserver requests for
-`plans/link-three-band.md`. Only the simulator's tracks (which skip dbserver)
-show cues today. Matters for the Settings deck view and any cue-aware effect.

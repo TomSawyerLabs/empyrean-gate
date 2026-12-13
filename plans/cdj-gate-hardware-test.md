@@ -41,11 +41,24 @@ saved loop is 16 beats and carries the comment `16-BEAT LOOP`.
    and the detected deck.
 10. Disconnect and reconnect the LINK network once. Verify Gate reports the
     outage, uses its configured fallback, and reacquires the deck.
+11. Track info over dbserver (reframed requests, never yet seen on hardware):
+    Settings -> Sound shows each deck's title and artist, and the diagnostics
+    log's `metadata` entry lists the grid, phrases, and waveforms. The deck view
+    lists hot cues A-D as HOT 1-4 with their comments and colours, and the
+    memory loop (not "No cues returned").
+12. Bands: unplug or mute the audio interface with LINK selected. The
+    diagnostics `metadata` entry reads `bands: 3-band (PWV7)` (needs rekordbox
+    6.7+ analysis on the USB; older analysis reads `colour (PWV5)`), and the
+    bass layer pulses on kicks.
+13. Timing on a CDJ-3000: the Sound deck line reads `precise timing`, and
+    stays locked through a hot cue jump and a pitch change. An older player
+    reads `beat grid timing`.
 
 ## Expected scope
 
-Gate currently consumes PRO DJ LINK player discovery, tempo-master status, BPM,
-beat position, and beat count. It does not yet consume the track title, Hot Cue
-letter/comment, or phrase metadata. A Hot Cue jump or loop is therefore a timing
-continuity test: Gate should stay synchronized, but it will not report `DROP`,
-`BREAK`, or `OUTRO` as named events.
+Gate consumes PRO DJ LINK player discovery, tempo-master status, BPM, beat
+position, beat count, and the CDJ-3000 absolute playhead, and fetches each
+track's title, cues, beat grid, phrases, and waveforms (including rekordbox's
+3-band waveform) over dbserver. Steps 11-13 check that fetch on real players;
+see `plans/link-three-band.md`. Hot cue comments are shown but are not named
+show events: a jump or loop is still a timing continuity test.

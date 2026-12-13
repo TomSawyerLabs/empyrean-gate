@@ -61,8 +61,12 @@ read at a precise playhead. Also expose them on the patch `dj_link` node.
   `[RMST, offset, limit, 0, total, 0]`. Never validated on hardware (README
   "Not yet"), so real decks most likely returned nothing. Gate now frames its
   own requests (`src-tauri/src/prolink_db.rs`).
-- Cue lists still go through `CueList::from_menu_items` though real players
-  answer with a CUE_LIST_EXT blob: logged in ISSUES.md, not fixed here.
+- Cue lists went through `CueList::from_menu_items` though real players
+  answer with a CUE_LIST_EXT blob (arg 3; entries in ms; beat-link
+  `CueList.parseNxs2Entries`). Fixed 2026-12-13: Gate parses the blob with
+  prodjlink-rs `parse_nxs2_entries` (same layout as beat-link) and falls back
+  to CUE_LIST_REQ's 36-byte Nexus list (half-frames). Memory point colours
+  come from the 8-colour id at 0x22, hot cues from the embedded RGB or code.
 - `TrackBands` normalizes each band to its own 98th percentile per track
   (rekordbox's raw band ranges differ: beat-link scales low x0.4, mid x0.3,
   high x0.06), and finds onsets once at load (weighted positive flux > 1.5x
@@ -94,4 +98,5 @@ read at a precise playhead. Also expose them on the patch `dj_link` node.
    dbserver requests (title shows in Settings → Sound and the diagnostics
    log's `metadata` entry), the `bands` field reading "3-band (PWV7)" (needs
    rekordbox 6.7+/7 analysis on the USB), and "precise timing" on a CDJ-3000.
-   Recommendation: add these to plans/cdj-gate-hardware-test.md then.
+   Added as steps 11-13 of plans/cdj-gate-hardware-test.md (2026-12-13);
+   open until run on real decks.

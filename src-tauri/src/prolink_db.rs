@@ -74,6 +74,11 @@ impl TrackQuery {
         vec![rmst(self.player, MENU_DATA, self.slot), word(self.rekordbox_id)]
     }
 
+    /// The Nexus-era cue list, for players without CUE_LIST_EXT.
+    pub fn cue_list_args(&self) -> Vec<Field> {
+        vec![rmst(self.player, MENU_DATA, self.slot), word(self.rekordbox_id)]
+    }
+
     pub fn cue_list_ext_args(&self) -> Vec<Field> {
         vec![
             rmst(self.player, MENU_DATA, self.slot),
