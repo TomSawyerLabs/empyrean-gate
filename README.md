@@ -4,7 +4,7 @@ GPU pattern generator and sACN pixel driver for the **Empyrean Gate** — a radi
 of lights above a dance floor: 64 spokes of LED strip (378 px each, fed from the
 outside) under a 60 ft diameter truss ring, driven by 16× Advatek PixLite E4-S Mk3
 controllers over sACN (E1.31). Each strip runs from about 29 ft out to about 8.4 ft from
-the centre (the default geometry, from the 2022 design drawings; Settings → Geometry).
+the centre (the default geometry, from the 2022 design drawings; Settings → Rig → Geometry).
 
 Every frame is computed from scratch on the GPU (wgpu locked to **Vulkan** — no
 fallback renderers, just clear errors), read back, and scattered into prebuilt sACN
@@ -39,6 +39,16 @@ over the array — the top bar stays, and it already carries Report, Record and 
 update control, so no pill can land on top of Live's corner clusters.
 The state persists, so the app reopens the way it was closed — including across
 self-updates.
+
+**Settings** is four sections, chosen by the chips at its top and each reachable by
+link: **Rig** (sACN output, geometry, redundancy), **Sound** (audio sources, the
+lighting clock, live DJ LINK tracks), **Access** (clients and join tokens, the public
+floor, submissions) and **System** (updates, this device). `#settings/rig` and so on
+open one directly; otherwise Settings reopens on the last section used. Rarely
+touched fields sit behind an **Advanced** disclosure in their panel. The full layer
+stack editor lives on **Control** (`#control/layers`, or **Full editor →** in any
+layer's quick editor), and the troubleshooting panels — diagnostics logs, the DJ LINK
+live inspector and the Black Rock City event-dot log — on **Diagnose**.
 
 **On a phone** the top bar is one row: a ☰ corner menu naming the current tab, and
 Report. The tabs and every other top-bar action — show mode, connect a device, new
@@ -106,7 +116,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   browsers, and phones all speak the same protocol.
 - **Remote inputs**: a phone on the LAN can contribute its microphone (features
   extracted client-side, same beat tracker as local sources) and its IMU orientation
-  (steers layers/effects). See Settings → This device.
+  (steers layers/effects). See Settings → System → This device.
 - **Layers**: noise fields (3D simplex / multidimensional color noise), harmonic radial
   waves, spirals, plasma, spoke chases, sparkles, beat rings, breathing envelopes,
   rainbows, wedges, interference, fire, meteors, warp — plus MilkDrop-style raw-audio
@@ -160,7 +170,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   (below); it is also a
   quick-setting target, so a hold-to-mute button is one tap to make. Switching
   every layer off does *not* silence the floor by itself, which is why the fader
-  exists. **Guardrails** (Settings → This device, or per device in the Clients
+  exists. **Guardrails** (Settings → System → This device, or per device in the Clients
   panel) set how much a device's changes are smoothed: **Guided** fades every
   slider change (the master fader takes a quarter second, layer toggles a
   second; Blackout and the other show buttons still cut), narrows the
@@ -180,7 +190,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   and nerd flavoured). On the public floor page its **☺ name chip** pulses *pick a
   name* until it is kept, re-rolled or replaced; the operator console shows the chip
   without the nudge. Either way the chip is the way to rename.
-  Getting people on in the first place: Settings → Clients can hold the venue's
+  Getting people on in the first place: Settings → Access → Clients can hold the venue's
   **Wi-Fi credentials** (typed in, never discovered), and then ⊕ Connect shows two
   codes well apart under big numbered headings — *1 · Join the Wi-Fi*, *2 · Open
   the show*. On the Gate machine the same dialog offers a **poster for event
@@ -426,7 +436,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   [empyreangate.org pattern playground](https://empyreangate.org/playground),
   which runs this same editor, compiler and shader in a browser (see
   "Code layout" below). **Submissions…** lists the patterns people sent from
-  that playground (the site keeps a queue; Settings → Submissions holds its
+  that playground (the site keeps a queue; Settings → Access → Submissions holds its
   admin token, which stays on the Gate machine): one click opens a
   submission as a new patch credited to its sender, Used / Decline take it
   out of the queue. Slated to replace the layer stack once all pattern
@@ -499,7 +509,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   loop) light the Gate only from a deck the room can hear: its mixer channel is on
   air, or, on a setup that reports no on-air flags, it is the followed deck, so a DJ
   prepping the next track in headphones stays off the lights. With no CDJs to hand, **Simulated
-  CDJs** (Settings → Lighting clock) plays a set on two virtual players in-process
+  CDJs** (Settings → Sound → Lighting clock) plays a set on two virtual players in-process
   instead of listening to the network (`src-tauri/src/prolink_sim.rs`, the same
   set the playground plays): their status, beat and keepalive packets go through
   the real handlers and their tracks arrive with rekordbox phrases and a waveform,
@@ -513,7 +523,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   devices appear in the pickers within a few seconds.
 - **Connect QR + client management**: ⊕ Connect in the top bar shows a QR (per
   interface) that joins a phone/iPad straight to the web UI. Devices get persistent
-  ids and friendly names; Settings → Clients lets you rename, revoke (kicks live,
+  ids and friendly names; Settings → Access → Clients lets you rename, revoke (kicks live,
   blocks rejoin), and optionally require the join token so only QR-scanned devices
   can connect (rotate the token to lock everyone new out).
 - **The public floor** (`docs/public-deploy.md`): a **second listener** built to
@@ -525,14 +535,14 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   "Have a code?". Nothing else — no settings, no roster, no show control — and
   the server would refuse it anyway: the listener speaks the same JSON
   protocol through an **allowlist** (draw / effects / games / exposed knobs /
-  a capped preview, each a live toggle in Settings → Public floor, with **The
+  a capped preview, each a live toggle in Settings → Access → Public floor, with **The
   floor is open/closed** as the master switch and an **internet input level**
   on top of the Floor fader). Sessions are in memory under a per-connection
   rate limit, connection and per-IP caps answered at the upgrade, an Origin
   check, a hello deadline, an idle timeout and a strike counter; a public
   phone receives a small `public_state` snapshot, never the config or status.
   The roster lists public players separately with a Block that holds for the
-  run. **Secret keys** (`Settings → Public floor → Secret keys`) unlock
+  run. **Secret keys** (`Settings → Access → Public floor → Secret keys`) unlock
   **perks** for a group: a link (`/k/<secret>`), a QR, or a code word read out
   over the mic; five perks override the floor's toggles for the holder, the
   rest (`big_brush`, `strobe`, `cone`, `game:perimeter`, `game:gathering`) are
@@ -554,7 +564,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   mid-save); a one-click banner authorizes a port-scoped Windows Firewall rule
   and pins Windows Update restarts to 9am–3pm, away from show hours (one UAC
   prompt ever — survives self-update binary swaps); and Settings →
-  Updates has a "Launch at login" toggle that re-registers itself across updates,
+  System → Updates has a "Launch at login" toggle that re-registers itself across updates,
   so a venue power cycle brings the show back without a keyboard.
 - **Seamless takeover**: start a new backend while one is running and it warms its
   GPU first, asks the old instance to stop and hand over its running state (config,
@@ -571,7 +581,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   10 seconds and does the same, so a second copy never lingers beside the first
   with its own window and engine.
 - **Network follower + automatic backup transmitter (opt-in both ends)**: a second
-  Gate machine can point Settings → Redundancy at the show machine and become a
+  Gate machine can point Settings → Rig → Redundancy at the show machine and become a
   **follower** — it mirrors the leader's show over the same WS protocol every UI
   speaks (config, layer phases, the active patch document), renders it on its own
   GPU, and keeps its own sACN silent. Machine-local settings (NIC, audio devices,
@@ -601,7 +611,7 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   follows it when its lease moves, and remembers it across restarts
   (`controller-addresses.json` next to the config) so a restart sends at once. Until
   a MAC is found, that controller's universes are sent multicast, so its spokes still
-  light. **Test → Controllers on the network** shows where every controller's sACN
+  light. **Diagnose → Controllers on the network** shows where every controller's sACN
   is going and how that address was learned, and a scanned box can be assigned to a
   controller position with one tap.
 - **A well-behaved sACN source.** The CID (source identity) is generated once and
@@ -847,14 +857,14 @@ release is pulled without being asked for; the staged copy sits beside the runni
 and is cleaned up at the next startup.
 
 While a download is in flight, every surface shows its **progress** — a bar with byte
-counts in Settings → Updates, a percentage on the version chip and on the show-mode
+counts in Settings → System → Updates, a percentage on the version chip and on the show-mode
 install button. And because venue internet drops mid-transfer, an interrupted download
 **resumes where it left off** (HTTP range request against the partial file) instead of
 starting the 40 MB over — across retries, across restarts, and across the next 6-hourly
 check.
 
 The app checks GitHub Releases (startup + every 6 h; toggle in
-Settings → Updates) and shows a lit version chip in the top bar when a newer release
+Settings → System → Updates) and shows a lit version chip in the top bar when a newer release
 exists — click it (or use Settings) to update. Mid-show updates cost about one frame.
 Auto-install is available but off by default.
 
@@ -977,10 +987,10 @@ Bundles live in `<config dir>/EmpyreanGate/reports/<id>/` and are downloadable f
 client. Hand a whole folder to an agent to investigate. Format:
 [`docs/report-bundle.md`](docs/report-bundle.md).
 
-## Commissioning the rig — the Test tab
+## Commissioning the rig — the Diagnose tab
 
 Shows cannot tell you whether the hardware is wired the way the config claims. The
-**Test** tab can: it replaces every pixel with a deterministic pattern generated on
+**Diagnose** tab (formerly Test) can: it replaces every pixel with a deterministic pattern generated on
 the backend, bypassing the engine, audio, effects, the scheduled show and the master
 faders entirely. LED gamma is *not* bypassed, so a test exercises the real output
 path; the tab shows both the requested byte and the post-gamma byte on the wire.
@@ -1001,7 +1011,7 @@ controller's spokes, or auto-cycling.
 frame, so "output enabled" never tells you a PixLite is listening. The tab asks them
 directly: a broadcast probe on UDP 49150 for Mk1/Mk2, the multicast "DiscProt"
 exchange on 49151 for Mk3/Mk4, and a passive listen on the E1.31 discovery group for
-*other* sACN sources. Replies are reconciled against the controller list in Settings
+*other* sACN sources. Replies are reconciled against the controller list in Settings → Rig
 into found / missing / unexpected — IP entries by address, MAC entries by MAC. Scanning
 is read-only and safe during a show.
 
@@ -1020,7 +1030,7 @@ precedence, so the rig does what **neither** of them asked for — the nastiest 
 and the one most easily mistaken for a bug in the show; *lower* is harmless for now
 but is still someone else's console in our patch. Anything competing raises a banner
 on every tab and in show mode, turns the ring's `sACN` chip red, and is listed with
-its name, address, universes and packet rate under **Test → Other sACN sources**.
+its name, address, universes and packet rate under **Diagnose → Other sACN sources**.
 Sources flagged `Preview_Data` (a visualiser) are shown but never raise an alarm.
 
 Two honest limits, which the UI states too: this hears **multicast only**, so a rival

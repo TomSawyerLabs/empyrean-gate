@@ -7,7 +7,7 @@ async function openSettingsWithWire(page: Page) {
     if (typeof frame.payload === "string") sent.push(frame.payload);
   }));
   await page.setViewportSize({ width: 1400, height: 900 });
-  await page.goto("/#settings");
+  await page.goto("/#settings/sound");
   await expect(page.locator('.app[data-connected="yes"]')).toBeAttached();
   await page.getByLabel("Timing source").selectOption("pro_dj_link");
   await expect(page.locator(".dj-event-effects-disclosure")).toBeVisible();
@@ -25,17 +25,19 @@ function lastConfig(sent: string[]) {
 test("DJ LINK diagnostics and event configuration stay collapsed until requested", async ({ page }) => {
   await openSettingsWithWire(page);
   const effects = page.locator(".dj-event-effects-disclosure");
-  const inspector = page.locator(".dj-link-debug-panel");
 
   await expect(effects).not.toHaveAttribute("open", "");
-  await expect(inspector).not.toHaveAttribute("open", "");
   await expect(effects.locator(".dj-event-effect-row").first()).not.toBeVisible();
-  await expect(inspector.locator(".dj-link-debug-stream")).not.toBeVisible();
 
   await effects.locator(":scope > summary").click();
   await expect(effects).toHaveAttribute("open", "");
   await expect(effects.locator(".dj-event-effect-row")).toHaveCount(11);
 
+  // The live inspector is a troubleshooting panel: it lives on Diagnose.
+  await page.evaluate(() => (location.hash = "diagnose"));
+  const inspector = page.locator(".dj-link-debug-panel");
+  await expect(inspector).not.toHaveAttribute("open", "");
+  await expect(inspector.locator(".dj-link-debug-stream")).not.toBeVisible();
   await inspector.locator(":scope > summary").click();
   await expect(inspector).toHaveAttribute("open", "");
   await expect(inspector.locator(".dj-link-debug-stream")).toBeVisible();

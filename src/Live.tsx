@@ -922,7 +922,7 @@ export default function Live() {
         <LayerQuickEdit
           anchor={quickEdit}
           onClose={() => setQuickEdit(null)}
-          onOpenFullEditor={() => (location.hash = "settings")}
+          onOpenFullEditor={() => (location.hash = "control/layers")}
         />
       )}
       {shortcutEditorId !== null && (

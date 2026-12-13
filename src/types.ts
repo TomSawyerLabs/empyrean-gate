@@ -1040,7 +1040,7 @@ export interface FoundController {
 
 /**
  * Another sACN source on the wire, seen by the always-on watcher. Distinct from
- * {@link SacnSourceSeen}, which is a one-shot result of the Test tab's scan and
+ * {@link SacnSourceSeen}, which is a one-shot result of the Diagnose tab's scan and
  * carries no priority.
  */
 export interface SacnPeer {

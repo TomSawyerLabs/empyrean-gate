@@ -7,6 +7,7 @@ import { CENTERED_SHAPE, EFFECTS, GROW_MODES, growValue, SHAPES, type GrowMode }
 import { cloneDjLinkEffects, defaultDjLinkEffects } from "./djLinkEffects";
 import EffectPad from "./EffectPad";
 import LayerQuickEdit, { type QuickEditAnchor } from "./LayerQuickEdit";
+import { LayersPanel } from "./LayerStackEditor";
 import { MiniRing } from "./MiniViz";
 import ShapeQuickEdit, { type ShapeEditAnchor } from "./ShapeQuickEdit";
 import { loadShapeStyle, saveShapeStyle, type ShapeStyle } from "./shapeStyle";
@@ -210,6 +211,27 @@ export default function Control() {
   const [quickEdit, setQuickEdit] = useState<QuickEditAnchor | null>(null);
   const [shapeEdit, setShapeEdit] = useState<ShapeEditAnchor | null>(null);
   const [shapeStyle, setShapeStyle] = useState<ShapeStyle>(loadShapeStyle);
+  const [stackEditorOpen, setStackEditorOpen] = useState(false);
+  const [revealStackEditor, setRevealStackEditor] = useState(() => location.hash === "#control/layers");
+
+  // #control/layers (a quick editor's "Full editor →") opens the stack editor
+  // and brings it into view, whether or not this tab was already showing.
+  useEffect(() => {
+    const onHash = () => setRevealStackEditor(location.hash === "#control/layers");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const stackEditorReady = config !== null;
+  useEffect(() => {
+    if (!revealStackEditor || !stackEditorReady) return;
+    setStackEditorOpen(true);
+    setRevealStackEditor(false);
+    // Drop the sub-route so the next "Full editor →" is a fresh hashchange.
+    history.replaceState(null, "", `${location.pathname}${location.search}#control`);
+    requestAnimationFrame(() =>
+      document.getElementById("layer-stack-editor")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  }, [revealStackEditor, stackEditorReady]);
 
   return (
     <div className="control-page">
@@ -376,7 +398,7 @@ export default function Control() {
         <h2>Autopilot</h2>
         <p className="hint">
           Slow random walk across layer parameters so the show evolves for hours
-          unattended. Each layer's "Walk" slider (Settings) limits how far its
+          unattended. Each layer's "Walk" slider (layer stack editor, below) limits how far its
           parameters may wander from where you set them.
         </p>
         <label className="toggle-row">
@@ -498,6 +520,9 @@ export default function Control() {
           ))}
         </section>
       )}
+      {config && (
+        <LayersPanel config={config} open={stackEditorOpen} onOpenChange={setStackEditorOpen} />
+      )}
       {shapeEdit !== null && (
         <ShapeQuickEdit
           anchor={shapeEdit}
@@ -513,7 +538,7 @@ export default function Control() {
         <LayerQuickEdit
           anchor={quickEdit}
           onClose={() => setQuickEdit(null)}
-          onOpenFullEditor={() => (location.hash = "settings")}
+          onOpenFullEditor={() => (location.hash = "control/layers")}
         />
       )}
     </div>
@@ -915,7 +940,7 @@ function ScenesPanel() {
       <p className="scene-library-lede">
         Authored compositions translated from saved Uprising pieces. Loading one hands
         over smoothly to the new renderer; then every layer remains editable below.
-        DJ LINK event effects configured in Settings are captured and restored with the scene.
+        DJ LINK event effects configured in Settings → Sound are captured and restored with the scene.
       </p>
       <div className="manual-transition-control">
         <div>

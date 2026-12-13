@@ -1,6 +1,7 @@
-// Test tab: hardware commissioning. Deterministic patterns generated on the
-// backend that bypass the pattern engine entirely, plus a read-only scan for the
-// pixel controllers we expect to find.
+// Diagnose tab (formerly Test): hardware commissioning and troubleshooting.
+// Deterministic patterns generated on the backend that bypass the pattern engine
+// entirely, a read-only scan for the pixel controllers we expect to find, other
+// sACN sources on the wire, and the debug logs (DebugPanels.tsx).
 //
 // Opening this tab does nothing. Test mode is armed explicitly, is refused while
 // a scheduled show is running, and never touches the sACN output switch — see
@@ -13,6 +14,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import GateCanvas from "./GateCanvas";
+import { BrcEventsPanel, DiagnosticsPanel, DjLinkDebugPanel } from "./DebugPanels";
 import { contenders, peerLabel, peerVerdict, universeRange } from "./sacnPeers";
 import { useGate, useThrottled } from "./state";
 import { assignMac, canonicalMac } from "./controllerAddress";
@@ -195,7 +197,7 @@ function Segmented<T extends string | number>({
   );
 }
 
-export default function Test() {
+export default function Diagnose() {
   const { client, config, status } = useGate();
   const testStatus = status?.test;
   const armed = testStatus?.active ?? false;
@@ -260,7 +262,7 @@ export default function Test() {
             <h2>Hardware test mode</h2>
             <p className="hint">
               Replaces every pixel on the rig with a fixed pattern. The engine, audio,
-              effects, scheduled show and master faders are all ignored while armed.
+              effects, scheduled show, and master faders are all ignored while armed.
             </p>
           </div>
           {armed ? (
@@ -606,6 +608,9 @@ export default function Test() {
 
       <OtherSources />
       <Discovery />
+      <DiagnosticsPanel />
+      {config?.rhythm.source === "pro_dj_link" && <DjLinkDebugPanel />}
+      <BrcEventsPanel />
     </div>
   );
 }
@@ -684,7 +689,7 @@ function OtherSources() {
       {rivals.some((p) => p.wins) && (
         <div className="error-box">
           <strong>The rig is not following this app.</strong> Stop the other source, or
-          raise our priority above it in Settings → sACN output.
+          raise our priority above it in Settings → Rig → sACN output → Advanced.
         </div>
       )}
       {rivals.some((p) => p.ties) && (
@@ -740,7 +745,7 @@ function ControllerAddresses() {
       <h3>Where sACN goes</h3>
       {config.output.multicast && (
         <p className="hint">
-          Multicast is selected in Settings, so these addresses are not in use right now.
+          Multicast is selected in Settings → Rig, so these addresses are not in use right now.
         </p>
       )}
       <ul className="controller-grid">
@@ -830,7 +835,7 @@ function Discovery() {
         tells you a controller is listening. This asks the Advatek boxes directly — a
         broadcast probe for Mk1/Mk2 and a multicast one for Mk3/Mk4 — and compares the
         answers against the {expected.length} controller{expected.length === 1 ? "" : "s"}{" "}
-        configured in Settings, by IP or by MAC. It also listens for any other sACN
+        configured in Settings → Rig, by IP or by MAC. It also listens for any other sACN
         source on the wire.
       </p>
       <ControllerAddresses />
@@ -943,7 +948,7 @@ function Discovery() {
           {result.found.length === 0 && result.errors.length === 0 && (
             <p className="hint">
               Nothing answered in {(result.duration_ms / 1000).toFixed(1)} s. Check that
-              the sACN interface in Settings points at the lighting network — the probes
+              the sACN interface in Settings → Rig points at the lighting network — the probes
               leave by that NIC.
             </p>
           )}

@@ -8,8 +8,8 @@ import { loadSelectedLiveColor } from "./liveColors";
 import Media from "./Media";
 import Replay from "./Replay";
 import ReportModal from "./Report";
-import Settings from "./Settings";
-import Test from "./Test";
+import Settings from "./settings/Settings";
+import Diagnose from "./Diagnose";
 import { contenders, peerLabel, peerVerdict, severity } from "./sacnPeers";
 import Ready from "./Ready";
 import { describeSlowFrame, hitchesNow, slowFrame } from "./frameTiming";
@@ -30,7 +30,7 @@ const TABS = [
   { id: "replay", label: "Archive" },
   { id: "control", label: "Control" },
   { id: "games", label: "Games" },
-  { id: "test", label: "Test" },
+  { id: "diagnose", label: "Diagnose" },
   { id: "settings", label: "Settings" },
 ] as const;
 
@@ -53,9 +53,13 @@ const GUEST_TAB_IDS: ReadonlyArray<TabId> = ["live", "games", "doom"];
 const SECRET_CODE_GAP_MS = 1500;
 
 function tabFromHash(): TabId {
-  const h = location.hash.replace("#", "");
+  // A tab may carry a sub-route after a slash (#settings/rig, #control/layers);
+  // the page itself reads that part.
+  const h = location.hash.replace("#", "").split("/")[0];
   // Old bookmarks / PWA shortcuts used #view and #draw; both merged into Live.
   if (h === "view" || h === "draw") return "live";
+  // Test was renamed Diagnose when it took in the debug panels.
+  if (h === "test") return "diagnose";
   return ALL_TABS.find((t) => t.id === h)?.id ?? "live";
 }
 
@@ -581,7 +585,7 @@ function SacnContentionBanner() {
           ))}
         </ul>
         {rivals.length > 3 && (
-          <span className="hint">and {rivals.length - 3} more — see Test → Controllers</span>
+          <span className="hint">and {rivals.length - 3} more — see Diagnose → Controllers</span>
         )}
       </div>
     </div>
@@ -1397,7 +1401,7 @@ export default function App() {
         {visibleTab === "control" && <Control />}
         {visibleTab === "games" && <Games />}
         {visibleTab === "doom" && <Doom />}
-        {visibleTab === "test" && <Test />}
+        {visibleTab === "diagnose" && <Diagnose />}
         {visibleTab === "settings" && <Settings />}
       </main>
 

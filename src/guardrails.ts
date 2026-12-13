@@ -16,7 +16,7 @@ export const LEVELS: { id: GuardrailLevel; label: string; hint: string }[] = [
   {
     id: "standard",
     label: "Standard",
-    hint: "Patterns fade in and out. Blackout, the master faders and layer sliders act at once.",
+    hint: "Patterns fade in and out. Blackout, the master faders, and layer sliders act at once.",
   },
   {
     id: "expert",

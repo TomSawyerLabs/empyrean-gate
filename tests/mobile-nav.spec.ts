@@ -53,7 +53,7 @@ test("the corner menu carries every tab and the actions the narrow topbar drops"
     "Archive",
     "Control",
     "Games",
-    "Test",
+    "Diagnose",
     "Settings",
   ]);
   // The three actions `@media (max-width: 700px)` hides from the topbar. New

@@ -357,7 +357,7 @@ export default function Media() {
       sourceIndex = sources.findIndex((source) => source.kind === "video");
       if (sourceIndex < 0) {
         if (sources.length >= 4) {
-          setError("All four audio-source slots are in use. Remove one in Settings to analyze the video soundtrack.");
+          setError("All four audio-source slots are in use. Remove one in Settings → Sound to analyze the video soundtrack.");
           return false;
         }
         sourceIndex = sources.length;
@@ -1112,7 +1112,7 @@ export default function Media() {
               <button type="button" onClick={() => void refreshBrcEvents()} disabled={brcEventState === "loading"}>
                 {brcEventState === "loading" ? "Checking…" : "Check now"}
               </button>
-              <a href="#settings">Color key & debug log</a>
+              <a href="#diagnose">Color key & debug log</a>
               {brcEventState === "ready" && (
                 <p className="media-brc-event-live">
                   <span aria-hidden="true">●</span>
@@ -1255,7 +1255,7 @@ export default function Media() {
           <p className="hint">No media frames are live. The last frame is removed immediately when its source stops or disconnects.</p>
         )}
         <p className="hint">
-          Add or edit a <strong>Video</strong> layer in Settings to shape it: Zoom, Kaleidoscope,
+          Add or edit a <strong>Video</strong> layer in Control's layer stack editor to shape it: Zoom, Kaleidoscope,
           Contrast, Rotation, saturation, tint/original-color mix, brightness, blend, opacity,
           speed, and audio response all remain live and composable with the other patterns. The
           rhythm source above can be the video's own soundtrack or any configured Gate input. For

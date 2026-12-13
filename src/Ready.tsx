@@ -3,7 +3,7 @@ import { cloneDjLinkEffects, defaultDjLinkEffects } from "./djLinkEffects";
 import GateCanvas, { type GatePreviewSource } from "./GateCanvas";
 import ReadyLayerEditor from "./ReadyLayerEditor";
 import { SCENE_PRESETS, type ScenePreset } from "./scenes";
-import { DjLinkEffectsEditor } from "./Settings";
+import { DjLinkEffectsEditor } from "./settings/SoundSection";
 import { stackName } from "./NowPlaying";
 import { useGate } from "./state";
 import { defaultLayer, LAYER_KINDS, LAYER_LABELS, type LayerKind, type PreviewMeta, type SavedStack } from "./types";

@@ -40,7 +40,19 @@ const VIEWPORTS = [
   { name: "phone-portrait", width: 390, height: 844, mobile: true },
 ];
 
-const TABS = ["live", "media", "control", "games", "test", "settings"] as const;
+// A tab with a sub-route (#settings/rig, #control/layers) is checked as its own page.
+const TABS = [
+  "live",
+  "media",
+  "control",
+  "control/layers",
+  "games",
+  "diagnose",
+  "settings/rig",
+  "settings/sound",
+  "settings/access",
+  "settings/system",
+] as const;
 
 /// Tabs required to fit on screen with no scrolling at all.
 ///
@@ -316,9 +328,9 @@ for (const viewport of VIEWPORTS) {
       ).toEqual([]);
     });
 
-    // The Test tab's "Where sACN goes" list, with every kind of entry and the
+    // The Diagnose tab's "Where sACN goes" list, with every kind of entry and the
     // longest source text (a MAC on the multicast fallback).
-    test("test tab fits with controller addresses", async ({ page }) => {
+    test("diagnose tab fits with controller addresses", async ({ page }) => {
       const clientId = `layout-addresses-${viewport.name}`;
       await page.addInitScript(
         (id) => localStorage.setItem("empyrean-client-id", id),
@@ -344,7 +356,7 @@ for (const viewport of VIEWPORTS) {
           ],
         },
       });
-      await page.goto("/#test");
+      await page.goto("/#diagnose");
       await expect(page.locator('.app[data-connected="yes"]')).toBeAttached();
       await expect(page.getByText("Where sACN goes")).toBeVisible();
       await page.waitForTimeout(250);

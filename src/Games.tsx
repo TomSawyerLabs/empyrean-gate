@@ -143,7 +143,7 @@ export default function Games() {
             {g.hidden && i === OPEN_GAMES.length && (
               <div className="games-hidden-label">
                 Hidden · the public floor offers these only to a key with the matching perk
-                (Settings → Public floor → Secret keys)
+                (Settings → Access → Public floor → Secret keys)
               </div>
             )}
             <div className="games-card-text">

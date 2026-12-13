@@ -923,7 +923,9 @@ fn cancel_close(state: tauri::State<'_, Backend>) {
 /// This command must remain async. Tauri documents a Windows WebView2 deadlock
 /// when `WebviewWindowBuilder` is called from a synchronous command.
 const AUX_TABS: &[&str] = &[
-    "live", "ready", "media", "patch", "replay", "control", "games", "test", "settings",
+    "live", "ready", "media", "patch", "replay", "control", "games", "diagnose", "settings",
+    // Diagnose's old name: pop-outs recorded before the rename still restore.
+    "test",
 ];
 
 fn valid_aux_tab(tab: &str) -> bool {

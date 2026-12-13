@@ -221,7 +221,8 @@ export default function LayerQuickEdit({
         <div className="quick-edit-foot">
           {/* Changing the kind swaps every param's meaning, so it is the one
               structural control here — an operator who reaches for it is not
-              tweaking, they are replacing. Reorder and delete stay in Settings. */}
+              tweaking, they are replacing. Reorder and delete stay in the layer stack
+              editor on Control. */}
           <label className="field-row">
             <span>Kind</span>
             <select value={local.kind} onChange={(e) => up({ kind: e.target.value as LayerKind })}>

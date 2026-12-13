@@ -1,5 +1,5 @@
 // Reading the sACN contention watcher's output. One place decides what counts as
-// a problem, so the ring chip, the app-wide banner and the Test tab can never
+// a problem, so the ring chip, the app-wide banner and the Diagnose tab can never
 // disagree about whether the show is being fought over.
 
 import type { SacnPeer } from "./types";

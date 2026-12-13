@@ -32,7 +32,7 @@ const SHOTS: Shot[] = [
   { file: "live-phone.png", hash: "live", width: 390, height: 844 },
   { file: "phone-menu.png", hash: "live", width: 390, height: 844, menu: true },
   { file: "control.png", hash: "control", width: 1400, height: 900 },
-  { file: "settings.png", hash: "settings", width: 1400, height: 1200 },
+  { file: "settings.png", hash: "settings/rig", width: 1400, height: 1200 },
 ];
 
 for (const shot of SHOTS) {

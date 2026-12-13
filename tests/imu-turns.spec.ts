@@ -19,7 +19,7 @@ async function openSettingsAs(page: Page, id: string, imu_turns: Record<string, 
     });
   }, id);
   await page.request.post(`/mock/status?client=${id}`, { data: { imu_turns } });
-  await page.goto("/#settings");
+  await page.goto("/#settings/system");
   await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
 }
 

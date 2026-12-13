@@ -1,6 +1,6 @@
 // The Patch tab's Submissions drawer: the playground's queue on
 // empyreangate.org, read through the backend (`/patch/submissions*` on the
-// operator port, loopback only, with the token from Settings → Submissions).
+// operator port, loopback only, with the token from Settings → Access → Submissions).
 // A row opens as a new patch in this library, or is marked used / declined
 // on the site, which takes it out of the queue.
 

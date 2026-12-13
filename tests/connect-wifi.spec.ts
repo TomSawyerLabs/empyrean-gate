@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 test("Wi-Fi credentials add a numbered second code and a poster link", async ({ page, request }) => {
   await request.post("/mock/reset-config");
   await page.setViewportSize({ width: 1400, height: 900 });
-  await page.goto("/#settings");
+  await page.goto("/#settings/access");
   await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
 
   // Controlled input: it flips when the backend echoes the config, not on the
