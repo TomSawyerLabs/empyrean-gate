@@ -432,11 +432,16 @@ fn publish(
             p.source_name.clone(),
         )
     });
-    let mut status = state.status.lock();
-    status.sacn_peers = list;
-    status.sacn_priority = our_priority;
-    status.sacn_watched_universes = watched;
-    status.sacn_watch_error = error.clone();
+    let before = {
+        let mut status = state.status.lock();
+        status.sacn_priority = our_priority;
+        status.sacn_watched_universes = watched;
+        status.sacn_watch_error = error.clone();
+        std::mem::replace(&mut status.sacn_peers, list.clone())
+    };
+    // A rival appearing or starting to win is a cause of "the lights went
+    // wrong" the operator cannot see from the Gate: into the cause journal.
+    crate::lightpath::journal_sacn_peers(&state.recorder, &before, &list);
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ pub mod game;
 pub mod geometry;
 pub mod guardrails;
 pub mod layers;
+pub mod lightpath;
 pub mod logging;
 pub mod media;
 pub mod patch;

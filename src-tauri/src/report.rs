@@ -8,7 +8,8 @@
 //!
 //! What lands in `<config dir>/EmpyreanGate/reports/<id>/`:
 //!
-//! - `report.json`   — description, config, timeline of operator input, 10 Hz
+//! - `report.json`   — description, config, timeline of operator input (and
+//!                     the system events of the cause journal), 10 Hz
 //!                     snapshots of effective layer params + audio features
 //! - `frames.bin`    — the decimated frames that were actually on the wire
 //! - `contact-sheet.png` — those frames rendered as a grid, so a human (or an
@@ -31,6 +32,10 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 /// buffers hold a little more than the longest request so a slow click still
 /// captures the full window.
 pub const WINDOW_SECS: f32 = 22.0;
+/// The timeline keeps longer than the frames and snapshots: it doubles as the
+/// cause journal behind "Why are the lights dark?" (`lightpath.rs`), which
+/// looks back 30 s. Events are small, so the extra seconds cost nothing.
+pub const EVENT_WINDOW_SECS: f32 = 32.0;
 /// Snapshot/frame sample rate. 10 Hz is fast enough to see a pattern move and
 /// slow enough that 20 seconds of frames stay under a couple of megabytes.
 const SAMPLE_HZ: f32 = 10.0;
@@ -48,15 +53,21 @@ const CELL: usize = 256;
 // Rolling capture
 // ---------------------------------------------------------------------------
 
-/// One operator action. `detail` is deliberately free-form JSON: the consumer is
-/// an agent reading prose-ish data, not a parser we have to keep in step.
+/// One operator action, or a system event that changes what reaches the rig
+/// (an output gate flipping, a show advancing, a GPU reset, an sACN rival).
+/// `detail` is deliberately free-form JSON: the consumer is an agent reading
+/// prose-ish data, not a parser we have to keep in step.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimelineEvent {
     /// Seconds since the recorder started (same clock as `Snapshot::t`).
     pub t: f32,
-    /// "effect", "paint", "config", "master", "layer", "sacn", "video".
+    /// Operator: "effect", "paint", "config", "master", "layer", "sacn",
+    /// "video", "stack", "take_ready", "patch_activate", …. System: "gate",
+    /// "show_advance", "gpu_reset", "gpu_error", "gpu_ready", "sacn_error",
+    /// "sacn_peer" (see `docs/report-bundle.md`).
     pub kind: String,
-    /// Friendly name of the device that did it, when known.
+    /// Friendly name of the device that did it; empty for system events, and
+    /// for a gate flip no operator action explains.
     pub client: String,
     pub detail: serde_json::Value,
 }
@@ -148,7 +159,43 @@ impl Recorder {
             client: client.to_owned(),
             detail,
         });
-        trim(&mut events, t, |e| e.t);
+        trim(&mut events, t, EVENT_WINDOW_SECS, |e| e.t);
+    }
+
+    /// A system event: no device did it. See `TimelineEvent::kind`.
+    pub fn system(&self, kind: &str, detail: serde_json::Value) {
+        self.event(kind, "", detail);
+    }
+
+    /// The newest event of the last `within_secs` that `matches`, if any.
+    pub fn find_recent(
+        &self,
+        within_secs: f32,
+        matches: impl Fn(&TimelineEvent) -> bool,
+    ) -> Option<TimelineEvent> {
+        let cutoff = self.now() - within_secs;
+        self.events
+            .lock()
+            .iter()
+            .rev()
+            .take_while(|e| e.t >= cutoff)
+            .find(|e| matches(e))
+            .cloned()
+    }
+
+    /// The events of the last `secs` (oldest first), with the recorder's
+    /// current time so the caller can turn `t` into an age.
+    pub fn recent_events(&self, secs: f32) -> (f32, Vec<TimelineEvent>) {
+        let now = self.now();
+        let cutoff = now - secs;
+        let events = self
+            .events
+            .lock()
+            .iter()
+            .filter(|e| e.t >= cutoff)
+            .cloned()
+            .collect();
+        (now, events)
     }
 
     /// Drawing arrives ~30 times a second per finger and would otherwise bury
@@ -185,7 +232,7 @@ impl Recorder {
                 "size": size,
             }),
         });
-        trim(&mut events, t, |e| e.t);
+        trim(&mut events, t, EVENT_WINDOW_SECS, |e| e.t);
     }
 
     /// True at most `SAMPLE_HZ` times a second. Called once per rendered frame;
@@ -211,7 +258,7 @@ impl Recorder {
         {
             let mut snapshots = self.snapshots.lock();
             snapshots.push_back(snapshot);
-            trim(&mut snapshots, t, |s| s.t);
+            trim(&mut snapshots, t, WINDOW_SECS, |s| s.t);
         }
         let kept = decimated_pixels(pixels);
         let mut small = Vec::with_capacity((spokes * kept * 3) as usize);
@@ -231,7 +278,7 @@ impl Recorder {
             pixels: kept,
             rgb: small,
         });
-        trim(&mut frames, t, |f| f.t);
+        trim(&mut frames, t, WINDOW_SECS, |f| f.t);
     }
 }
 
@@ -239,9 +286,9 @@ fn decimated_pixels(pixels: u32) -> u32 {
     pixels.div_ceil(FRAME_DECIMATE)
 }
 
-fn trim<T>(buf: &mut VecDeque<T>, now: f32, time_of: impl Fn(&T) -> f32) {
+fn trim<T>(buf: &mut VecDeque<T>, now: f32, window: f32, time_of: impl Fn(&T) -> f32) {
     while let Some(front) = buf.front() {
-        if now - time_of(front) > WINDOW_SECS {
+        if now - time_of(front) > window {
             buf.pop_front();
         } else {
             break;
@@ -618,6 +665,25 @@ mod tests {
         let events = rec.events.lock();
         assert_eq!(events.len(), 1000);
         assert!(events.iter().all(|e| e.t >= 0.0));
+    }
+
+    #[test]
+    fn recent_lookups_find_the_newest_match() {
+        let rec = Recorder::new();
+        rec.event("sacn", "Layout test", serde_json::json!({"enabled": true}));
+        rec.event("sacn", "FOH iPad", serde_json::json!({"enabled": false}));
+        rec.system("gate", serde_json::json!({"gate": "sending", "on": false}));
+        let hit = rec
+            .find_recent(3.0, |e| e.kind == "sacn" && e.detail["enabled"] == true)
+            .expect("a match");
+        assert_eq!(hit.client, "Layout test");
+        let newest = rec.find_recent(3.0, |e| e.kind == "sacn").expect("a match");
+        assert_eq!(newest.client, "FOH iPad");
+        assert!(rec.find_recent(3.0, |e| e.kind == "video").is_none());
+        let (now, events) = rec.recent_events(30.0);
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[2].client, "", "system events have no client");
+        assert!(events.iter().all(|e| e.t <= now));
     }
 
     #[test]

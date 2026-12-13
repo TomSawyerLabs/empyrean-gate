@@ -1220,6 +1220,9 @@ fn raise_timer_resolution() {}
 
 fn engine_thread(state: Arc<SharedState>) {
     raise_timer_resolution();
+    // Every init after the first is a recovery (a GPU reset or a failed
+    // init retried), and goes into the cause journal.
+    let mut first_init = true;
     while !state.shutdown.load(Ordering::Relaxed) {
         let npix = state.config.read().geometry.pixel_count() as u32;
         // catch_unwind: wgpu panics (rather than erroring) on some init failures,
@@ -1237,11 +1240,25 @@ fn engine_thread(state: Arc<SharedState>) {
             Ok(mut engine) => {
                 state.status.lock().gpu_error = None;
                 state.status.lock().gpu_name = engine.gpu_name.clone();
+                if !first_init {
+                    state
+                        .recorder
+                        .system("gpu_ready", serde_json::json!({ "gpu": engine.gpu_name }));
+                }
+                first_init = false;
                 run_frames(&state, &mut engine);
             }
             Err(e) => {
                 let msg = format!("{e:#}");
                 log::error!("engine init failed: {msg}");
+                first_init = false;
+                // Retried every 5 s: journal the failure once, not each retry.
+                let repeated = state.status.lock().gpu_error.as_deref() == Some(msg.as_str());
+                if !repeated {
+                    state
+                        .recorder
+                        .system("gpu_error", serde_json::json!({ "error": msg }));
+                }
                 state.status.lock().gpu_error = Some(msg.clone());
                 let _ = state.events.send(ServerMsg::Error { message: msg });
                 // Clear error + retry periodically; a driver install may fix it live.
@@ -1980,6 +1997,11 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
     let mut next_sacn = Instant::now();
     // Edge-detects output going off, which is when the stream gets terminated.
     let mut was_sending = false;
+    // Wire-side meter and the light-path sample clock (`lightpath.rs`).
+    let mut wire_meter = crate::lightpath::WireMeter::default();
+    // Output stopped silently (a peer carries the stream on) and has not
+    // resumed: the light path reports it as a hold.
+    let mut silent_stopped = false;
     let mut last_status = Instant::now();
     let mut fps_ema = 0.0f32;
     let mut frame_ms_ema = 0.0f32;
@@ -2528,6 +2550,15 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 current_stack = Some(target_stack);
                 show_key = key;
                 scene_started = now;
+                state.recorder.system(
+                    "show_advance",
+                    serde_json::json!({
+                        "show": playlist.name,
+                        "index": index,
+                        "entry": entry.name,
+                        "transition_secs": entry.transition_secs,
+                    }),
+                );
                 advance_requested = false;
                 performance_event_index = 0;
 
@@ -3244,6 +3275,9 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             });
         }
         *state.layer_phases.lock() = layer_phases.clone();
+        // Layers reaching the frame (transition copies included); the light
+        // path's "all layers off" check.
+        let layers_live = layers.len() as u32;
 
         // Game mode: sample the control surface, keep the local simulation in
         // step with it, and drive the crossfade. Ticks follow the beat when
@@ -4006,6 +4040,9 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 // hot-plug, a bad cable) is the usual way to land here.
                 state.gpu_resets.fetch_add(1, Ordering::Relaxed);
                 *state.gpu_reset_at.lock() = Some(Instant::now());
+                state
+                    .recorder
+                    .system("gpu_reset", serde_json::json!({ "error": format!("{e:#}") }));
                 return; // drop back to engine_thread for re-init
             }
         };
@@ -4101,6 +4138,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 // PEER machine (a backup yielding to its returned leader) and
                 // a terminate here would end it under them.
                 if state.sacn_silent_stop.swap(false, Ordering::SeqCst) {
+                    silent_stopped = true;
                     if let Some(s) = sacn.as_mut() {
                         s.mark_stream_yielded();
                     }
@@ -4116,6 +4154,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             }
             if sending {
                 output_env = (output_env + dt / OUTPUT_ON_SECS).min(1.0);
+                silent_stopped = false;
             }
             was_sending = sending;
             if sending && let Some(s) = sacn.as_mut() {
@@ -4148,6 +4187,10 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     } else {
                         rgb
                     };
+                    // Measured after the output fade, before gamma (applied
+                    // per channel inside the sender): what the rig was asked
+                    // to show.
+                    wire_meter.frame(crate::lightpath::frame_level(wire));
                     pkts_this_sec += s.send_frame(wire) as u32;
                     // Published for the handover grant: a successor continues this
                     // numbering instead of restarting it (see HandoverGrant).
@@ -4218,6 +4261,49 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     cfg.geometry.pixels_per_spoke,
                 );
             }
+        }
+
+        // "Why are the lights dark?": sample the output chain at 10 Hz. After
+        // the frame, so `was_sending` is this frame's verdict.
+        if state.light.sample_due(now) {
+            let level = wire_meter.take(was_sending);
+            // Read apart: a status guard held across the literal below would
+            // be locked twice.
+            let (split_brain, status_sacn_error) = {
+                let st = state.status.lock();
+                (st.peer.split_brain, st.sacn_error.clone())
+            };
+            let observation = crate::lightpath::Observation {
+                path: crate::lightpath::LightPath {
+                    sending: was_sending,
+                    holds: crate::lightpath::Holds {
+                        startup: state.sacn_hold.load(Ordering::Relaxed),
+                        follower: state.peer_hold.load(Ordering::Relaxed),
+                        split_brain,
+                        close_grace: state.close_grace.load(Ordering::Relaxed),
+                        leaving: state.leaving.load(Ordering::Relaxed),
+                        silent_stop: silent_stopped,
+                    },
+                    // The product the GPU multiplies by, as Report snapshots
+                    // record it.
+                    effective_master: master * master_drop_brightness * audio_follow_brightness,
+                    master_drop_latched: master_drop.latched,
+                    audio_follow: audio_follow_brightness,
+                    output_fade: if was_sending { output_env } else { 0.0 },
+                    layers_live,
+                    walk_active: walk_layers_on,
+                    ..Default::default()
+                },
+                output_enabled: cfg.output.enabled,
+                test_mode: test_active,
+                game: game_desired.is_some(),
+                patch_active: patch_rt.is_some(),
+                sacn_error: match sacn.as_ref() {
+                    Some(s) => s.error_message(),
+                    None => status_sacn_error,
+                },
+            };
+            state.light.observe(now, observation, level, &state.recorder);
         }
 
         // Close out per-second history buckets.
@@ -4311,6 +4397,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 }
                 st.master_brightness = render_master_brightness;
                 st.master_speed = render_master_speed;
+                st.light_path = state.light.now();
                 st.render_transition_active = handoff_active;
                 st.render_transition_progress = handoff_progress;
                 st.patch_active = patch_rt.is_some();

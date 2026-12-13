@@ -833,6 +833,9 @@ pub struct SharedState {
     /// Always-on rolling capture of operator input + engine state, so the Report
     /// button can freeze the last seconds of a visual complaint.
     pub recorder: crate::report::Recorder,
+    /// The output chain and wire meter behind "Why are the lights dark?"
+    /// (`status.light_path`, `light_report`).
+    pub light: crate::lightpath::LightMonitor,
     /// Explicit long-form capture. Unlike the rolling feedback recorder this is
     /// unbounded by time and stores only replayable control metadata.
     pub performance_recording: Mutex<Option<ActivePerformanceRecording>>,
@@ -930,6 +933,7 @@ impl SharedState {
             client_activity: Mutex::new(HashMap::new()),
             client_connect_seq: AtomicU64::new(0),
             recorder: crate::report::Recorder::new(),
+            light: crate::lightpath::LightMonitor::new(),
             performance_recording: Mutex::new(None),
             started: Instant::now(),
         })

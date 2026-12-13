@@ -405,6 +405,10 @@ pub enum ClientMsg {
         #[serde(default = "default_report_seconds")]
         seconds: f32,
     },
+    /// "Why are the lights dark?": the light path now, 30 s of wire level and
+    /// the cause journal. Admin only; answered with `ServerMsg::LightReport`
+    /// to the asker alone.
+    LightReport,
     /// Ask the updater to poll GitHub Releases now.
     CheckUpdate,
     /// Download + hot-swap to the staged update (two-phase takeover).
@@ -550,6 +554,10 @@ pub enum ServerMsg {
     /// is live on whichever device the operator picks up next.
     ReportSaved {
         report: crate::report::ReportInfo,
+    },
+    /// Reply to `ClientMsg::LightReport`.
+    LightReport {
+        report: Box<crate::lightpath::LightReport>,
     },
     /// The live-preview slots are full; this client is queued at `position`
     /// (1 = next). Control input still works while waiting. Sent with position 0
@@ -1280,6 +1288,9 @@ pub struct RuntimeStatus {
     pub diagnostics_path: String,
     pub diagnostics_active: bool,
     pub diagnostics_error: String,
+    /// Every gate between the rendered show and the wire, the effective
+    /// master and the measured wire level (see `lightpath.rs`).
+    pub light_path: crate::lightpath::LightPath,
 }
 
 #[cfg(test)]

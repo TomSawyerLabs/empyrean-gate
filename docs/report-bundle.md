@@ -62,6 +62,28 @@ edit, a video start. Each has `t` (seconds on the recorder's clock), `kind`,
 most four entries a second with running `messages`/`points` totals, so a stroke
 doesn't bury everything else.
 
+The timeline also carries **system events**, with an empty `client`: it doubles as
+the cause journal behind "Why are the lights dark?" (`src-tauri/src/lightpath.rs`),
+so it records what changes the output without an operator touching anything.
+
+- `gate` `{gate, on}`: a gate between the show and the wire flipped: `sending`,
+  `output_enabled`, the holds (`startup`, `follower`, `split_brain`, `close_grace`,
+  `leaving`, `silent_stop`), `master_drop_latched` (the DJ LINK master-drop
+  blackout), `test_mode`, `game`, `patch_active`. A flip an operator action
+  explains (the output switch, a Settings save, test mode, a game, a patch
+  activation) carries that device's name in `client`.
+- `show_advance` `{show, index, entry, transition_secs}`: the show scheduler moved
+  to a cue.
+- `gpu_reset` `{error}`, `gpu_error` `{error}`, `gpu_ready` `{gpu}`.
+- `sacn_error` `{error}` when an sACN bind/send error starts, `{error: null,
+  recovered: true}` once it has been gone 5 s.
+- `sacn_peer` `{change, standing, cid, name, ip, priority, our_priority,
+  overlapping, preview_only}`: another sACN source appeared, went, or started or
+  stopped winning or merging on our universes.
+
+Operator entries added for the same reason: `stack` (a saved stack activated),
+`take_ready` and `patch_activate`; `config` now says `output_enabled`.
+
 `snapshots` holds **continuous state**, sampled 10 times a second: `fps`, master
 brightness/speed, live effect/dab counts, the phone control bus, per-source audio
 features (level, bands, onset, BPM + confidence, beat phase), and — the important

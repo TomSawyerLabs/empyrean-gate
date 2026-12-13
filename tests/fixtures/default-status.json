@@ -164,5 +164,27 @@
   },
   "diagnostics_path": "",
   "diagnostics_active": false,
-  "diagnostics_error": ""
+  "diagnostics_error": "",
+  "light_path": {
+    "sending": false,
+    "holds": {
+      "startup": false,
+      "follower": false,
+      "split_brain": false,
+      "close_grace": false,
+      "leaving": false,
+      "silent_stop": false
+    },
+    "effective_master": 0.0,
+    "master_drop_latched": false,
+    "audio_follow": 0.0,
+    "output_fade": 0.0,
+    "layers_live": 0,
+    "walk_active": false,
+    "level": {
+      "max": 0.0,
+      "mean": 0.0
+    },
+    "since_secs": {}
+  }
 }

@@ -1727,7 +1727,8 @@ fn requires_admin(msg: &ClientMsg) -> bool {
         | M::DiscoverControllers
         | M::AuthorizeFirewall
         | M::InstallUpdate
-        | M::SetLaunchAtStartup { .. } => true,
+        | M::SetLaunchAtStartup { .. }
+        | M::LightReport => true,
         // Stopping your own video is cleanup; force-stopping someone else's is
         // an operator action.
         M::StopVideo { force } => *force,
@@ -2058,8 +2059,27 @@ fn record_timeline(state: &SharedState, msg: &ClientMsg, client_id: &str) {
                 "master_speed": config.render.master_speed,
                 "layers": config.layers.len(),
                 "walk_enabled": config.render.walk_enabled,
+                // Saving Settings can switch sACN output; the light path's
+                // journal names who did it (`lightpath::explains`).
+                "output_enabled": config.output.enabled,
             }),
         ),
+        // Scene and patch changes replace the look wholesale: the "Why are the
+        // lights dark?" journal needs them as much as a report does.
+        ClientMsg::ActivateStack { stack } => rec.event(
+            "stack",
+            &name(),
+            json!({
+                "op": "activate",
+                "id": stack.id,
+                "name": stack.name,
+                "layers": stack.layers.len(),
+                "master_brightness": stack.master_brightness,
+            }),
+        ),
+        ClientMsg::TakeReady { ready_id } => {
+            rec.event("take_ready", &name(), json!({ "ready_id": ready_id }))
+        }
         ClientMsg::StartVideo { title, source_url } => rec.event(
             "video",
             &name(),
@@ -2995,6 +3015,14 @@ async fn handle_msg(
                     let _ = send_json(tx, &ServerMsg::Error { message }).await;
                 }
                 None => {
+                    // On the timeline only once accepted (the loopback and
+                    // compile checks above), unlike most entries: the "Why are
+                    // the lights dark?" journal names who put it on air.
+                    state.recorder.event(
+                        "patch_activate",
+                        &client_name(state, client_id),
+                        serde_json::json!({ "id": id }),
+                    );
                     state.request_render_transition();
                     state.update_config(|c| c.active_patch = id);
                 }
@@ -3195,6 +3223,16 @@ async fn handle_msg(
                     }
                 }
             });
+        }
+        ClientMsg::LightReport => {
+            let report = state.light.report(&state.recorder);
+            let _ = send_json(
+                tx,
+                &ServerMsg::LightReport {
+                    report: Box::new(report),
+                },
+            )
+            .await;
         }
         ClientMsg::CheckUpdate => {
             state.update_check_requested.store(true, Ordering::SeqCst);
