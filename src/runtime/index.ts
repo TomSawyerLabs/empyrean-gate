@@ -847,7 +847,7 @@ export class PatchRuntime implements MiniSource, FrameTransport {
     this.sim?.setHuePull(target, amount, loose);
   }
 
-  /** PRO DJ LINK: the 18 scalars in `DJ_SCALARS` order (`DjLinkSim` makes
+  /** PRO DJ LINK: the 21 scalars in `DJ_SCALARS` order (`DjLinkSim` makes
    * them for a simulated set). */
   setDjLink(values: Float32Array) {
     this.sim?.setDjLink(values);

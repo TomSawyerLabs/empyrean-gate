@@ -349,7 +349,8 @@ export class PatchSim {
      * PRO DJ LINK scalars in `DjLinkInputs` field order: active, energy,
      * deck, deck_side, event_deck, event_side, playing, on_air,
      * deck_1_on_air, deck_2_on_air, looping, mix, mix_activity, beat_in_bar,
-     * phrase_active, phrase_kind, phrase_progress, phrase_fill.
+     * phrase_active, phrase_kind, phrase_progress, phrase_fill, bass, mid,
+     * treble.
      * @param {Float32Array} f
      */
     setDjLink(f) {

@@ -8345,7 +8345,7 @@ function agentGuide(core, options = {}) {
   add("## Workflow", "", "1. Read this guide; skim the node types (`list_node_types`) and the presets (`list_presets`).", "2. Start from a preset close to the idea (`open_preset`, or `get_preset` to read one), or write a patch from scratch.", "3. Apply it (`set_patch`, or small changes to the open patch with `edit_patch`). A patch without the open patch's `id` opens as a new one; one with it (from `get_patch`) replaces it. A patch that does not validate is *not* applied; the errors say why.", "4. Look at it (`snapshot`: several frames over time, as pictures and numbers). Patterns move: look at more than one frame.", "5. Refine, look again. Name it and describe it (`edit_patch` with `set_info`).", "6. Hand it over: a link (`share_link`) opens it in anyone's playground. Sending it to the crew is the person's", "   decision: they press **Submit** in the playground themselves. Never try to submit on their behalf.", "", "The person may be editing the same patch in the editor while you work; `get_patch` before an edit if time has passed.", "Every change you make is one undo step in their editor.", ""), add("## The patch document", "", "A patch is JSON (the same file the gate saves and opens). Minimal example:", "", "```json", pretty(EXAMPLE), "```", "", `- \`format\`: ${limits.patchFormat} (current). Older documents are upgraded on the way in.`, "- `id`: leave empty for a new patch; the store assigns one.", "- `nodes[]`: `id` (unique in the patch, short: `bow`, `n3`), `kind` (a node type), `name` (a label, may be empty), `params` (knob values by param name; missing ones take the default), `pos` (canvas position; all `[0, 0]` or `arrange: true` lays the graph out for you), `collapsed: true` to show it minimized in the editor (looks only), and on a Blend `layers` (1..8, default 1): layer k > 1 adds the input `over{k}`, the select `mode{k}` and the knob `opacity{k}`, each applied in turn on top of the layers below. Stack several pictures in one Blend rather than chaining Blends.", "- `edges[]`: `{ from: { node, port }, to: { node, port } }`, from an output port to an input port. An input takes one wire.", "- `exposed[]`: knobs promoted to the gate's Control surface (phones on the dance floor can play them).", "- A Still image or Clip node carries its picture in `media` (a data URL); a Sub-patch node its document in `sub`; a Code node its ports and body in `code`.", `- Limits: at most ${limits.maxNodes} nodes and ${limits.maxEdges} edges.`, "", "**Every Number param is also an input port of the same name** (shape `scalar`): wire a scalar into it and the wire drives it; unwired, the knob value is used. Select params (a list of options, by index) are not wirable. Params marked *a rate* are speeds: the gate integrates them over time, so changing one never makes the picture jump.", "", "A patch has one `output` node (at most one; without it nothing shows), and the picture is what reaches its `in`.", "", "A `debug` node is for people looking inside a patch: wire any output into its `in` and the editor shows that wire live, large. It changes nothing on the gate and costs nothing there, so a patch may keep them; its `live` select (1) also shows it on the gate's Live tab during a show.", "", "**Blocks.** A patch used as a Sub-patch can take and hand on more than a picture: each `patch_in` node inside it is an input port of the Sub-patch, and each `patch_out` an output port, named by that node's `id` (its `name` is only the label). Their `shape` select (0 colour field, 1 grey field, 2 number, 3 event, 4 colour LEDs, 5 grey LEDs) sets what the port carries. Inside, wire from a `patch_in`'s `out` and into a `patch_out`'s `in`; outside, wire to and from the Sub-patch's ports by those ids. An unwired `patch_in` hands on its `default` (number or grey), black or no events, so the patch also runs on its own. A block with `patch_out`s needs no `output`.", ""), add("## Wire shapes", "");
   for (let s of core.shapes)
     add(`- **\`${s.id}\`** (${s.label}): ${s.description}`);
-  if (add("", "A wire connects ports of the same shape, plus two automatic adapters: `scalar` → `field_scalar` (a constant " + "field) and `field_scalar` → `field_color` (grayscale). An `any` port (a `debug` node's `in`) takes every wire.", "", "**Two domains.** Fields live on the *plane* (`field_*`: defined at every position, so Transform can move them) or on the *LEDs* (`led_*`: defined only at the gate's physical LEDs, such as `random_field`, or a Code node that reads `c.spoke` or `c.i`). A node fed LED data hands on LED data, and a field input takes either. The one exception is an input that reads its source at other positions: Transform's `in`, `render_texture`'s `in`, a Code node's input whose `x_at` the body calls, or any field input of a Code node that renders a texture. LED data can't go there; put a `resample` node in between, which turns it into a plane picture (the nearest LED, or a blend of the four around).", ""), add("## Inputs the gate provides", "", "Music drives most patterns. On the gate, `audio` follows the sound system and `dj_link` the DJ's decks (Pioneer PRO DJ LINK). In the playground (and in `snapshot`) a simulated DJ set stands in for both: two decks at 122 BPM mixing a crate of tracks, with rekordbox phrases (intro, up, chorus, down, outro, verse, bridge), fill-ins, loops, hot-cue jumps and crossfades, every `dj_link` output and event moving as the gate would read them, and a synthetic groove on `audio` that follows the set (a breakdown drops the kick; the visitor's microphone can replace it). Off the gate's network `dj_link.active` is 0 and the rest reads 0 (`mix` holds 0.5): fall back to `audio` there. Taps and strokes on the gate's touch screens arrive through `effects_in` / `touch_dabs` (render them with `render_effects` / `render_points` and blend them over the picture, as most presets do, so people can play with the pattern).", ""), code) {
+  if (add("", "A wire connects ports of the same shape, plus two automatic adapters: `scalar` → `field_scalar` (a constant " + "field) and `field_scalar` → `field_color` (grayscale). An `any` port (a `debug` node's `in`) takes every wire.", "", "**Two domains.** Fields live on the *plane* (`field_*`: defined at every position, so Transform can move them) or on the *LEDs* (`led_*`: defined only at the gate's physical LEDs, such as `random_field`, or a Code node that reads `c.spoke` or `c.i`). A node fed LED data hands on LED data, and a field input takes either. The one exception is an input that reads its source at other positions: Transform's `in`, `render_texture`'s `in`, a Code node's input whose `x_at` the body calls, or any field input of a Code node that renders a texture. LED data can't go there; put a `resample` node in between, which turns it into a plane picture (the nearest LED, or a blend of the four around).", ""), add("## Inputs the gate provides", "", "Music drives most patterns. On the gate, `audio` follows the sound system and `dj_link` the DJ's decks (Pioneer PRO DJ LINK). In the playground (and in `snapshot`) a simulated DJ set stands in for both: two decks at 122 BPM mixing a crate of tracks, with rekordbox phrases (intro, up, chorus, down, outro, verse, bridge), fill-ins, loops, hot-cue jumps and crossfades, every `dj_link` output and event moving as the gate would read them, and a synthetic groove on `audio` that follows the set (a breakdown drops the kick; the visitor's microphone can replace it). Off the gate's network `dj_link.active` is 0 and the rest reads 0 (`mix` holds 0.5): fall back to `audio` there. `dj_link.bass` / `mid` / `treble` are rekordbox's 3-band analysis of the sounding track at its playhead (not the mixer's EQ); a gate with no audio interface feeds them to `audio`'s bands too. Taps and strokes on the gate's touch screens arrive through `effects_in` / `touch_dabs` (render them with `render_effects` / `render_points` and blend them over the picture, as most presets do, so people can play with the pattern).", ""), code) {
     add("## The Code node", "", "When no node does what you want, write it: a `code` node declares its own ports and a body in **WGSL**.", "", "```json", pretty({
       id: "swirl",
       kind: "code",
@@ -9235,7 +9235,10 @@ var DJ_EVENTS = [
   "phrase_active",
   "phrase_kind",
   "phrase_progress",
-  "phrase_fill"
+  "phrase_fill",
+  "bass",
+  "mid",
+  "treble"
 ], PHRASE_CODES = {
   intro: 1,
   up: 2,
@@ -9471,7 +9474,7 @@ class GateView {
     let active = cdjs.length > 0, candidates = cdjs.filter((s) => s.playing && (followed > 0 && followed < 32 ? s.player === followed : s.onAir));
     if (candidates.length === 0)
       candidates = cdjs.filter((s) => s.playing);
-    let energy = active ? clamp01(candidates.reduce((m, s) => Math.max(m, s.level), 0)) : 0, side = (p) => p === 1 ? -1 : p === 2 ? 1 : 0, player = active ? followed : 0, values = {
+    let loudest = candidates.reduce((m, s) => !m || s.level > m.level ? s : m, null), energy = active && loudest ? clamp01(loudest.level) : 0, bands = active && loudest ? loudest.bands : [0, 0, 0], side = (p) => p === 1 ? -1 : p === 2 ? 1 : 0, player = active ? followed : 0, values = {
       active: active ? 1 : 0,
       energy,
       deck: player,
@@ -9489,7 +9492,10 @@ class GateView {
       phrase_active: at ? 1 : 0,
       phrase_kind: at ? PHRASE_CODES[at.phrase.kind] : 0,
       phrase_progress: at ? at.progress : 0,
-      phrase_fill: at?.fill ? 1 : 0
+      phrase_fill: at?.fill ? 1 : 0,
+      bass: bands[0],
+      mid: bands[1],
+      treble: bands[2]
     };
     return DJ_SCALARS.forEach((name, i) => out[i] = values[name]), events;
   }
@@ -9679,6 +9685,12 @@ class DjLinkSim {
     let x = d.player === 1 ? Math.min(1, 2 * (1 - this.crossfader)) : Math.min(1, 2 * this.crossfader);
     return d.fader * x;
   }
+  analysis(l, d) {
+    if (!l || !d.playing)
+      return { level: 0, bands: [0, 0, 0] };
+    let s = trackSound(l, d.pos, this.t);
+    return { level: s.level, bands: [s.bass, s.mid, s.treble] };
+  }
   status(d) {
     let l = d.layout(this.crate), beat = d.beat(this.crate);
     return {
@@ -9693,7 +9705,7 @@ class DjLinkSim {
       ticks: d.ticks,
       track: d.track,
       layout: l,
-      level: l && d.playing ? trackSound(l, d.pos, this.t).level : 0
+      ...this.analysis(l, d)
     };
   }
   deckState(d) {
