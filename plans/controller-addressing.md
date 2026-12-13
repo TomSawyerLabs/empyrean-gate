@@ -114,7 +114,18 @@ Entries can be mixed freely in one list.
 
 ## Open questions for the user
 
-(none yet)
+1. (2026-12-12) Cameron: the "Use as controller N" step is still too manual. Proposed
+   **zero-config routing by universe**: each PixLite Mk3 serves an HTTP JSON API
+   (xLights `src-core/controllers/Pixlite16.cpp`, `GetMK3Config`): `GET /ver` gives the
+   API version, then `POST /<apiVer>` `{"req":"configRead","id":1,"params":{"path":[""]}}`
+   returns `config.pix.dataSrc`, `config.pixPort.startUni[]`, `pixCount[]`,
+   `config.pix.expand`, `config.pix.pixsSpanUni` and `config.auxPort.uni[]`. The boxes
+   already know which universes they want (multicast works today), so Empyrean reads
+   that and unicasts each universe to the box that claims it: no controller list.
+   Find boxes with DiscProt plus a unicast `GET /ver` sweep of the lighting subnet, so
+   discovery doesn't depend on multicast either. Also flag any box whose config doesn't
+   match the geometry, and any universe that no box claims or two boxes claim. Existing IP
+   entries stay as an override. **Recommendation: build it**, awaiting yes.
 
 ## Things not to do
 
