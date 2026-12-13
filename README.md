@@ -508,13 +508,23 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   audio fallback through a deck/network outage. Deck events (play, cue, hot cue,
   loop) light the Gate only from a deck the room can hear: its mixer channel is on
   air, or, on a setup that reports no on-air flags, it is the followed deck, so a DJ
-  prepping the next track in headphones stays off the lights. With no CDJs to hand, **Simulated
+  prepping the next track in headphones stays off the lights. With no audio
+  interface, the LINK also stands in for the sound: rekordbox's analysis of the
+  sounding track, read at the deck's playhead, gives the level and, from its 3-band
+  waveform (the CDJ-3000 display; rekordbox 6.7+ analysis, else the colour
+  waveform as a rough split), bass, mid, treble and onsets. That is the track as
+  analysed, not the mix: mixer EQ, filters and FX don't show. The playhead is
+  millisecond-exact from CDJ-3000 absolute-position packets, otherwise the
+  track's beat grid at the deck's beat and phase (Settings → Sound shows which).
+  A live interface always stays the source of the bands; patches read the LINK's
+  own on the DJ LINK node's `bass`, `mid` and `treble`. With no CDJs to hand, **Simulated
   CDJs** (Settings → Sound → Lighting clock) plays a set on two virtual players in-process
   instead of listening to the network (`src-tauri/src/prolink_sim.rs`, the same
-  set the playground plays): their status, beat and keepalive packets go through
-  the real handlers and their tracks arrive with rekordbox phrases and a waveform,
-  so the clock, the deck effects, phrase and waveform energy and patches' DJ LINK
-  node can all be checked at home.
+  set the playground plays): their status, beat, absolute-position and keepalive
+  packets go through the real handlers and their tracks arrive with rekordbox
+  phrases, a waveform and a 3-band waveform, so the clock, the deck effects,
+  phrase, waveform energy and bands, and patches' DJ LINK node can all be checked
+  at home.
 - **Audio hardware can come and go.** A missing or unplugged device never crashes or
   degrades the show: the source goes quiet (visuals decay calmly), reports "waiting
   for device", and is retried every 2 s until *that* device returns — a selected

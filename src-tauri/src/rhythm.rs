@@ -2,6 +2,7 @@
 //! owns authoritative timing signals that can be overlaid on every layer.
 
 use crate::config::RhythmSource;
+use crate::prolink_db;
 use crate::prolink_sim::{ProlinkSim, SIM_REKORDBOX_ID_BASE, SimPacket};
 use crate::protocol::{
     ProDjLinkBeatGridEntry, ProDjLinkCueInfo, ProDjLinkPhraseAnalysis, ProDjLinkTrackInfo,
@@ -10,9 +11,7 @@ use crate::state::SharedState;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use midir::{Ignore, MidiInput, MidiInputConnection};
 use network_interface::{NetworkInterface, NetworkInterfaceConfig};
-use prodjlink_rs::data::metadata::build_metadata_request_args;
 use prodjlink_rs::dbserver::client::Client as DbClient;
-use prodjlink_rs::dbserver::field::Field as DbField;
 use prodjlink_rs::dbserver::message::MessageType as DbMessageType;
 use prodjlink_rs::{
     BeatGrid, CueList, CueType, DataReference, DeviceNumber, TrackMetadata, TrackSourceSlot,
@@ -175,7 +174,13 @@ pub struct PioneerDevice {
     pub on_air: bool,
     pub looping: bool,
     pub beat_number: u64,
+    /// Track position in beats (0.0 = the start of beat 1) from beat packets
+    /// and status, for decks without absolute position. See `beat_position`.
+    pub beat_position: Option<f64>,
     pub playhead_ms: u32,
+    /// The absolute-position playhead carried forward to the snapshot time,
+    /// while those packets are fresh (CDJ-3000 and later).
+    pub precise_playhead_ms: Option<f64>,
     pub track_length_secs: u32,
     pub pitch_percent: f32,
     pub track_bpm: f32,
@@ -215,17 +220,82 @@ struct LinkNetworkDevice {
     seen: Instant,
 }
 
-/// Estimate musical energy without an audio capture path. PRO DJ LINK does not
-/// publish mixer meters or PCM, but rekordbox's analyzed waveform plus the
-/// deck's track-relative beat number gives us a useful, deterministic level.
-/// When metadata is unavailable, a conservative beat-shaped playing level keeps
-/// LINK-native shows alive rather than silently blacking out.
-pub fn pioneer_energy(
+/// How a deck's playhead was known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayheadSource {
+    /// Absolute-position packets (CDJ-3000 and later), millisecond exact.
+    Precise,
+    /// The track's beat grid at the deck's beat and phase.
+    BeatGrid,
+    /// Beats at the track's tempo from 0 ms: no grid to go on.
+    Tempo,
+}
+
+impl PlayheadSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Precise => "precise",
+            Self::BeatGrid => "beat grid",
+            Self::Tempo => "tempo",
+        }
+    }
+}
+
+/// Where a deck is in its track, in milliseconds, and how that was known.
+pub fn deck_playhead(
+    device: &PioneerDevice,
+    track: Option<&ProDjLinkTrackInfo>,
+) -> Option<(f64, PlayheadSource)> {
+    if let Some(ms) = device.precise_playhead_ms {
+        return Some((ms, PlayheadSource::Precise));
+    }
+    let position = device.beat_position?;
+    let index = position.floor().max(0.0) as usize;
+    let into_beat = position - index as f64;
+    if let Some(grid) = track.map(|track| &track.beat_grid)
+        && let Some(beat) = grid.get(index)
+    {
+        let start = f64::from(beat.time_ms);
+        let length = grid
+            .get(index + 1)
+            .map(|next| f64::from(next.time_ms) - start)
+            .filter(|length| *length > 0.0)
+            .or_else(|| (beat.bpm > 0.0).then(|| 60_000.0 / beat.bpm))?;
+        return Some((start + into_beat * length, PlayheadSource::BeatGrid));
+    }
+    let bpm = track
+        .map(|track| track.bpm)
+        .filter(|bpm| *bpm > 0.0)
+        .unwrap_or(f64::from(device.track_bpm));
+    (bpm > 0.0).then(|| (position * 60_000.0 / bpm, PlayheadSource::Tempo))
+}
+
+/// What the LINK says the music is doing, without an audio capture path.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct LinkSound {
+    /// 0..1 level from the analyzed waveform (or the transport envelope).
+    pub level: f32,
+    /// `[bass, mid, treble]` 0..1 from rekordbox's 3-band or colour waveform,
+    /// when the sounding deck's track has one.
+    pub bands: Option<[f32; 3]>,
+    /// Decaying onset pulse from the same analysis (0 without bands).
+    pub onset: f32,
+}
+
+/// Estimate the music without an audio capture path. PRO DJ LINK does not
+/// publish mixer meters or PCM, but rekordbox's analysis read at the deck's
+/// playhead gives a useful, deterministic level and, from its 3-band (or
+/// colour) waveform, bass, mid and treble. `latency_ms` shifts the reading
+/// as the clock's latency offset shifts the beat. When metadata is
+/// unavailable, a conservative beat-shaped playing level keeps LINK-native
+/// shows alive rather than silently blacking out.
+pub fn pioneer_sound(
     devices: &[PioneerDevice],
     tracks: &HashMap<u8, ProDjLinkTrackInfo>,
     followed_player: u8,
     beat_phase: f32,
-) -> f32 {
+    latency_ms: f32,
+) -> LinkSound {
     let mut candidates: Vec<&PioneerDevice> = devices
         .iter()
         .filter(|deck| {
@@ -244,22 +314,38 @@ pub fn pioneer_energy(
         candidates.extend(devices.iter().filter(|deck| deck.playing));
     }
     if candidates.is_empty() {
-        return 0.0;
+        return LinkSound::default();
     }
 
     let phase = beat_phase.rem_euclid(1.0);
     candidates
         .into_iter()
         .map(|deck| {
-            tracks
-                .get(&deck.number)
-                .and_then(|track| waveform_level(track, deck.beat_number, phase))
-                // No metadata server / unanalyzed source: transport still gives
-                // a musical signal, though not a claim about actual loudness.
-                .unwrap_or_else(|| pioneer_transport_energy(phase))
+            let track = tracks.get(&deck.number);
+            let at = deck_playhead(deck, track)
+                .map(|(ms, _)| ms - f64::from(latency_ms))
+                .filter(|ms| *ms >= 0.0);
+            let analysed = track.zip(at);
+            let bands = analysed.and_then(|(track, ms)| {
+                let bands = track.bands.as_ref()?;
+                Some((bands.at(ms)?, bands.onset_at(ms)))
+            });
+            LinkSound {
+                level: analysed
+                    .and_then(|(track, ms)| waveform_level(track, ms))
+                    // No metadata server / unanalyzed source: transport still
+                    // gives a musical signal, though not a claim about actual
+                    // loudness.
+                    .unwrap_or_else(|| pioneer_transport_energy(phase))
+                    .clamp(0.0, 1.0),
+                bands: bands.map(|(bands, _)| bands),
+                onset: bands.map_or(0.0, |(_, onset)| onset),
+            }
         })
-        .fold(0.0, f32::max)
-        .clamp(0.0, 1.0)
+        // If two decks play, follow the louder analysis without pretending
+        // to know their fader positions.
+        .max_by(|a, b| a.level.total_cmp(&b.level))
+        .unwrap_or_default()
 }
 
 /// Beat-only PRO DJ LINK sources do not expose player status or rekordbox
@@ -270,18 +356,17 @@ pub fn pioneer_transport_energy(beat_phase: f32) -> f32 {
     0.46 + 0.24 * (-phase * 7.0).exp()
 }
 
-fn waveform_level(track: &ProDjLinkTrackInfo, beat_number: u64, beat_phase: f32) -> Option<f32> {
+fn waveform_level(track: &ProDjLinkTrackInfo, playhead_ms: f64) -> Option<f32> {
     let samples = if track.waveform_detail.is_empty() {
         &track.waveform_preview
     } else {
         &track.waveform_detail
     };
-    if samples.is_empty() || track.duration_seconds == 0 || track.bpm <= 0.0 {
+    if samples.is_empty() || track.duration_seconds == 0 {
         return None;
     }
-    let beats = beat_number.saturating_sub(1) as f64 + f64::from(beat_phase);
-    let seconds = beats * 60.0 / track.bpm;
-    let progress = (seconds / f64::from(track.duration_seconds)).clamp(0.0, 0.999_999);
+    let progress =
+        (playhead_ms / 1000.0 / f64::from(track.duration_seconds)).clamp(0.0, 0.999_999);
     let center = (progress * samples.len() as f64) as usize;
     let start = center.saturating_sub(2);
     let end = (center + 3).min(samples.len());
@@ -333,6 +418,95 @@ struct PioneerDeckState {
     last_loop_wrap: Option<Instant>,
     last_jump: Option<Instant>,
     pending_jump: Option<Instant>,
+    /// The last absolute-position packet (CDJ-3000 and later).
+    position_anchor: Option<PositionAnchor>,
+    /// The deck's beat number as of its last beat packet: the status beat
+    /// number, reconciled with beat-packet progression (status runs ~5 Hz and
+    /// races the beat packet, so it can lag by a beat).
+    packet_beat: Option<u64>,
+}
+
+impl PioneerDeckState {
+    fn new(name: String, now: Instant) -> Self {
+        Self {
+            name,
+            seen: now,
+            playing: false,
+            cued: false,
+            cue_playing: false,
+            on_air: false,
+            looping: false,
+            beat_number: None,
+            playhead_ms: 0,
+            track_length_secs: 0,
+            pitch_percent: 0.0,
+            track_bpm: 0.0,
+            synced: false,
+            play_state: 0,
+            status_flags: 0,
+            beats_until_cue: None,
+            last_beat_in_bar: 0,
+            last_beat_bpm: 0.0,
+            beat_timings_ms: [u32::MAX; 6],
+            last_beat_packet: None,
+            last_loop_wrap: None,
+            last_jump: None,
+            pending_jump: None,
+            position_anchor: None,
+            packet_beat: None,
+        }
+    }
+
+    /// The playhead from absolute-position packets, carried forward to `now`
+    /// at the reported pitch while playing. None without a fresh packet.
+    fn precise_playhead_ms(&self, now: Instant) -> Option<f64> {
+        let anchor = self.position_anchor?;
+        let age = now.checked_duration_since(anchor.at)?;
+        if age > PRECISE_POSITION_STALE {
+            return None;
+        }
+        let moved = if self.playing {
+            age.as_secs_f64() * 1000.0 * anchor.rate
+        } else {
+            0.0
+        };
+        Some(f64::from(anchor.ms) + moved)
+    }
+}
+
+/// One absolute-position packet: the playhead when it arrived and the
+/// playback rate (1 + pitch) to carry it forward.
+#[derive(Debug, Clone, Copy)]
+struct PositionAnchor {
+    ms: u32,
+    at: Instant,
+    rate: f64,
+}
+
+/// CDJ-3000s send absolute position every 30 ms with a track loaded, playing
+/// or paused. Several lost in a row means the stream stopped (an older
+/// player, or the deck left): fall back to beat-grid timing.
+const PRECISE_POSITION_STALE: Duration = Duration::from_millis(250);
+
+/// A deck's track position in beats (0.0 = the start of beat 1). Playing:
+/// its beat number at the last beat packet plus the beats since, at that
+/// packet's tempo. Otherwise, or with beat packets missing, the status beat
+/// number's start.
+fn beat_position(deck: &PioneerDeckState, now: Instant) -> Option<f64> {
+    if deck.playing
+        && let (Some(beat), Some(last)) = (deck.packet_beat, deck.last_beat_packet)
+        && beat > 0
+        && (20.0..=400.0).contains(&deck.last_beat_bpm)
+    {
+        let since = now.saturating_duration_since(last).as_secs_f64() * f64::from(deck.last_beat_bpm)
+            / 60.0;
+        if since < 2.5 {
+            return Some((beat - 1) as f64 + since);
+        }
+    }
+    deck.beat_number
+        .filter(|&beat| beat > 0)
+        .map(|beat| (beat - 1) as f64)
 }
 
 /// beat phase, bar phase, beat elapsed/remaining, bar elapsed/remaining.
@@ -496,7 +670,9 @@ impl PioneerClockState {
                     on_air: deck.on_air,
                     looping: deck.looping,
                     beat_number: deck.beat_number.unwrap_or(0),
+                    beat_position: beat_position(deck, now),
                     playhead_ms: deck.playhead_ms,
+                    precise_playhead_ms: deck.precise_playhead_ms(now),
                     track_length_secs: deck.track_length_secs,
                     pitch_percent: deck.pitch_percent,
                     track_bpm: deck.track_bpm,
@@ -661,29 +837,20 @@ impl PioneerClockState {
             self.decks.insert(
                 player,
                 PioneerDeckState {
-                    name,
-                    seen: now,
                     playing,
                     cued,
                     cue_playing,
                     on_air,
                     looping,
                     beat_number,
-                    playhead_ms: 0,
-                    track_length_secs: 0,
                     pitch_percent,
                     track_bpm,
                     synced,
                     play_state: play_mode,
                     status_flags: flags,
                     beats_until_cue,
-                    last_beat_in_bar: 0,
-                    last_beat_bpm: 0.0,
-                    beat_timings_ms: [u32::MAX; 6],
-                    last_beat_packet: None,
-                    last_loop_wrap: None,
-                    last_jump: None,
-                    pending_jump: None,
+                    packet_beat: beat_number,
+                    ..PioneerDeckState::new(name, now)
                 },
             );
             return Vec::new();
@@ -749,6 +916,15 @@ impl PioneerClockState {
         deck.cue_playing = cue_playing;
         deck.on_air = on_air;
         deck.looping = looping;
+        // A status beat more than a beat away from the beat-packet reckoning
+        // is a seek, hot cue or loop lap between beat packets.
+        if let Some(status) = beat_number
+            && deck
+                .packet_beat
+                .is_none_or(|packet| status + 1 < packet || status > packet + 1)
+        {
+            deck.packet_beat = Some(status);
+        }
         deck.beat_number = beat_number;
         deck.pitch_percent = pitch_percent;
         deck.track_bpm = track_bpm;
@@ -784,34 +960,38 @@ impl PioneerClockState {
             self.master_player = None;
         }
         let deck = self.decks.entry(beat.player).or_insert(PioneerDeckState {
-            name: beat.name.clone(),
-            seen: now,
             playing: true,
-            cued: false,
-            cue_playing: false,
-            on_air: false,
-            looping: false,
-            beat_number: None,
-            playhead_ms: 0,
-            track_length_secs: 0,
-            pitch_percent: 0.0,
-            track_bpm: 0.0,
-            synced: false,
-            play_state: 0,
-            status_flags: 0,
-            beats_until_cue: None,
-            last_beat_in_bar: 0,
-            last_beat_bpm: 0.0,
-            beat_timings_ms: [u32::MAX; 6],
-            last_beat_packet: None,
-            last_loop_wrap: None,
-            last_jump: None,
-            pending_jump: None,
+            ..PioneerDeckState::new(beat.name.clone(), now)
         });
         deck.name = beat.name.clone();
         deck.seen = now;
         let period = Duration::from_secs_f32(60.0 / beat.bpm.max(20.0));
         let since_last = deck.last_beat_packet.map(|last| now.duration_since(last));
+        // Advance the expectation by the number of elapsed beat periods, not
+        // merely one packet. UDP loss otherwise looks exactly like a Hot Cue:
+        // e.g. seeing bar beats 2 then 4 one second apart at 120 BPM is normal
+        // progression with beat 3 missing, not a seek.
+        let elapsed_beats = since_last
+            .map(|elapsed| {
+                (elapsed.as_secs_f32() / period.as_secs_f32())
+                    .round()
+                    .clamp(1.0, 16.0) as u8
+            })
+            .unwrap_or(1);
+        // This deck's own beat number at this beat, for its playhead: keep the
+        // packet progression while the (possibly a beat stale) status number
+        // agrees with it, as the global count below does.
+        deck.packet_beat = match (deck.packet_beat, deck.beat_number) {
+            (Some(previous), Some(status)) if since_last.is_some() => {
+                let progressed = previous + u64::from(elapsed_beats);
+                Some(if status == progressed || status + 1 == progressed {
+                    progressed
+                } else {
+                    status
+                })
+            }
+            (_, status) => status,
+        };
         // Advance every player's interpolation anchor, even when another deck
         // owns the global/master clock.
         let previous_beat_in_bar = deck.last_beat_in_bar;
@@ -839,17 +1019,6 @@ impl PioneerClockState {
         {
             return None;
         }
-        // Advance the expectation by the number of elapsed beat periods, not
-        // merely one packet. UDP loss otherwise looks exactly like a Hot Cue:
-        // e.g. seeing bar beats 2 then 4 one second apart at 120 BPM is normal
-        // progression with beat 3 missing, not a seek.
-        let elapsed_beats = since_last
-            .map(|elapsed| {
-                (elapsed.as_secs_f32() / period.as_secs_f32())
-                    .round()
-                    .clamp(1.0, 16.0) as u8
-            })
-            .unwrap_or(1);
         let expected_bar_beat = if (1..=4).contains(&previous_beat_in_bar) {
             ((previous_beat_in_bar - 1 + elapsed_beats) % 4) + 1
         } else {
@@ -910,46 +1079,30 @@ impl PioneerClockState {
         visual_event
     }
 
+    /// Absolute position (0x0b, CDJ-3000 and later, every 30 ms with a track
+    /// loaded): track length in whole seconds at 0x24, playhead in ms at 0x28,
+    /// pitch as percent x100 (signed) at 0x2c. (The effective BPM x10 at 0x38
+    /// adds nothing the beat packets don't carry. The track BPM comes from
+    /// status.)
     fn receive_absolute_position(&mut self, packet: &[u8], now: Instant) -> bool {
         if !valid_link_packet(packet, 0x0b) || packet.len() < 0x30 {
             return false;
         }
         let player = packet[0x21];
         let raw_pitch = i32::from_be_bytes(packet[0x2c..0x30].try_into().unwrap());
-        let deck = self.decks.entry(player).or_insert(PioneerDeckState {
-            name: link_name(packet),
-            seen: now,
-            playing: false,
-            cued: false,
-            cue_playing: false,
-            on_air: false,
-            looping: false,
-            beat_number: None,
-            playhead_ms: 0,
-            track_length_secs: 0,
-            pitch_percent: 0.0,
-            track_bpm: 0.0,
-            synced: false,
-            play_state: 0,
-            status_flags: 0,
-            beats_until_cue: None,
-            last_beat_in_bar: 0,
-            last_beat_bpm: 0.0,
-            beat_timings_ms: [u32::MAX; 6],
-            last_beat_packet: None,
-            last_loop_wrap: None,
-            last_jump: None,
-            pending_jump: None,
-        });
+        let deck = self
+            .decks
+            .entry(player)
+            .or_insert_with(|| PioneerDeckState::new(link_name(packet), now));
         deck.seen = now;
         deck.playhead_ms = u32::from_be_bytes(packet[0x28..0x2c].try_into().unwrap());
         deck.track_length_secs = u32::from_be_bytes(packet[0x24..0x28].try_into().unwrap());
         deck.pitch_percent = raw_pitch as f32 / 100.0;
-        deck.track_bpm = if packet.len() >= 0x32 {
-            f32::from(u16::from_be_bytes(packet[0x30..0x32].try_into().unwrap())) / 10.0
-        } else {
-            0.0
-        };
+        deck.position_anchor = Some(PositionAnchor {
+            ms: deck.playhead_ms,
+            at: now,
+            rate: (1.0 + f64::from(raw_pitch) / 10_000.0).max(0.0),
+        });
         true
     }
 
@@ -1725,6 +1878,12 @@ fn metadata_thread(state: Arc<SharedState>, requests: Receiver<MetadataRequest>)
                     "waveform_detail_samples".into(),
                     track.waveform_detail.len().to_string(),
                 );
+                fields.insert(
+                    "bands".into(),
+                    track.bands.as_ref().map_or("none".into(), |bands| {
+                        format!("{} · {} onsets", bands.source.label(), bands.onsets_ms.len())
+                    }),
+                );
                 state
                     .pioneer_tracks
                     .lock()
@@ -1802,82 +1961,57 @@ async fn fetch_track_info(request: MetadataRequest) -> Result<ProDjLinkTrackInfo
     .await
     .map_err(|error| error.to_string())?;
     let data_ref = DataReference::new(device, slot, request.track_id);
-    let metadata_items = client
-        .menu_request(
-            DbMessageType::MetadataReq,
-            build_metadata_request_args(&data_ref, 8),
-        )
-        .await
-        .map_err(|error| error.to_string())?;
-    let metadata = TrackMetadata::from_menu_items(data_ref, &metadata_items);
-    let data_args = || {
-        vec![
-            DbField::number(8),
-            DbField::number(u8::from(slot) as u32),
-            DbField::number(request.track_id),
-        ]
+    let query = crate::prolink_db::TrackQuery {
+        player: request.query_player,
+        slot: request.source_slot,
+        rekordbox_id: request.track_id,
     };
+    let metadata_items = query.metadata(&mut client).await?;
+    let metadata = TrackMetadata::from_menu_items(data_ref, &metadata_items);
     let cues = client
-        .menu_request(DbMessageType::CueListExtReq, data_args())
+        .simple_request(DbMessageType::CueListExtReq, query.cue_list_ext_args())
         .await
         .ok()
-        .map(|items| CueList::from_menu_items(&items));
-    let beat_grid = client
-        .simple_request(DbMessageType::BeatGridReq, data_args())
+        .map(|response| CueList::from_menu_items(&[response]));
+    let beat_grid = query
+        .blob(&mut client, DbMessageType::BeatGridReq, query.beat_grid_args())
         .await
-        .ok()
-        .and_then(|message| {
-            message
-                .args
-                .get(3)
-                .and_then(|field| field.as_binary().ok())
-                .and_then(|bytes| BeatGrid::from_bytes(bytes).ok())
-        });
-    // The generic ANLZ tag request encodes its four-character identifiers
-    // backwards in a big-endian numeric field: PSSI -> ISSP, EXT -> \0TXE.
-    let phrase_tag = client
-        .simple_request(
-            DbMessageType::AnlzTagReq,
-            vec![
-                DbField::number(1),
-                DbField::number(u8::from(slot) as u32),
-                DbField::number(request.track_id),
-                DbField::number_with_size(0x4953_5350, 4),
-                DbField::number_with_size(0x0054_5845, 4),
-            ],
+        .and_then(|bytes| BeatGrid::from_bytes(&bytes).ok());
+    let anlz = |tag, file| (DbMessageType::AnlzTagReq, query.anlz_tag_args(tag, file));
+    let (kind, args) = anlz(prolink_db::TAG_SONG_STRUCTURE, prolink_db::FILE_EXT);
+    let phrase_tag = query
+        .blob(&mut client, kind, args)
+        .await
+        .and_then(|bytes| crate::prolink_analysis::parse_pssi_tag(&bytes));
+    // Bands: the 3-band detail (rekordbox 6.7+ analysis, in the .2EX file),
+    // else the colour detail's colour split.
+    let (kind, args) = anlz(prolink_db::TAG_THREE_BAND_DETAIL, prolink_db::FILE_2EX);
+    let mut bands = query
+        .blob(&mut client, kind, args)
+        .await
+        .and_then(|bytes| crate::prolink_analysis::parse_three_band_detail(&bytes));
+    if bands.is_none() {
+        let (kind, args) = anlz(prolink_db::TAG_COLOUR_DETAIL, prolink_db::FILE_EXT);
+        bands = query
+            .blob(&mut client, kind, args)
+            .await
+            .and_then(|bytes| crate::prolink_analysis::parse_colour_detail(&bytes));
+    }
+    let preview = query
+        .blob(
+            &mut client,
+            DbMessageType::WaveformPreviewReq,
+            query.waveform_preview_args(),
         )
         .await
-        .ok()
-        .and_then(|message| {
-            message
-                .args
-                .get(3)
-                .and_then(|field| field.as_binary().ok())
-                .and_then(|bytes| crate::prolink_analysis::parse_pssi_tag(bytes))
-        });
-    let preview = client
-        .simple_request(DbMessageType::WaveformPreviewReq, data_args())
-        .await
-        .ok()
-        .and_then(|message| {
-            message
-                .args
-                .get(3)
-                .and_then(|field| field.as_binary().ok())
-                .cloned()
-        })
         .and_then(|bytes| WaveformPreview::from_bytes(bytes, WaveformStyle::Blue).ok());
-    let detail = client
-        .simple_request(DbMessageType::WaveformDetailReq, data_args())
+    let detail = query
+        .blob(
+            &mut client,
+            DbMessageType::WaveformDetailReq,
+            query.waveform_detail_args(),
+        )
         .await
-        .ok()
-        .and_then(|message| {
-            message
-                .args
-                .get(3)
-                .and_then(|field| field.as_binary().ok())
-                .cloned()
-        })
         .and_then(|bytes| WaveformDetail::from_bytes(bytes, WaveformStyle::Blue).ok());
 
     let waveform_preview = preview
@@ -1985,6 +2119,7 @@ async fn fetch_track_info(request: MetadataRequest) -> Result<ProDjLinkTrackInfo
         phrase_analysis,
         waveform_preview,
         waveform_detail,
+        bands: bands.map(Arc::new),
         ..Default::default()
     })
 }
@@ -2304,15 +2439,7 @@ mod tests {
         let mut clock = PioneerClockState::default();
         clock.receive_status(&link_status(2, true, 12), now);
 
-        let mut position = vec![0u8; 0x32];
-        position[..10].copy_from_slice(PRO_DJ_LINK_MAGIC);
-        position[0x0a] = 0x0b;
-        position[0x0b..0x13].copy_from_slice(b"CDJ-TEST");
-        position[0x21] = 2;
-        position[0x24..0x28].copy_from_slice(&360u32.to_be_bytes());
-        position[0x28..0x2c].copy_from_slice(&91_234u32.to_be_bytes());
-        position[0x2c..0x30].copy_from_slice(&(-625i32).to_be_bytes());
-        position[0x30..0x32].copy_from_slice(&1280u16.to_be_bytes());
+        let position = absolute_position(2, 360, 91_234, -625, 1200);
         assert!(clock.receive_absolute_position(&position, now));
 
         let mut on_air = vec![0u8; 0x2a];
@@ -2330,7 +2457,80 @@ mod tests {
         assert_eq!(deck.playhead_ms, 91_234);
         assert_eq!(deck.track_length_secs, 360);
         assert!((deck.pitch_percent + 6.25).abs() < f32::EPSILON);
-        assert!((deck.track_bpm - 128.0).abs() < f32::EPSILON);
+        // The effective BPM at 0x38 is not the track's BPM; status owns that.
+        assert_eq!(deck.track_bpm, 0.0);
+        assert_eq!(deck.precise_playhead_ms, Some(91_234.0));
+    }
+
+    /// An absolute-position packet as a CDJ-3000 sends it: 0x3c bytes, the
+    /// effective BPM x10 as a u32 at 0x38.
+    fn absolute_position(player: u8, length_s: u32, ms: u32, pitch_x100: i32, bpm_x10: u32) -> Vec<u8> {
+        let mut packet = vec![0u8; 0x3c];
+        packet[..10].copy_from_slice(PRO_DJ_LINK_MAGIC);
+        packet[0x0a] = 0x0b;
+        packet[0x0b..0x13].copy_from_slice(b"CDJ-TEST");
+        packet[0x21] = player;
+        packet[0x24..0x28].copy_from_slice(&length_s.to_be_bytes());
+        packet[0x28..0x2c].copy_from_slice(&ms.to_be_bytes());
+        packet[0x2c..0x30].copy_from_slice(&pitch_x100.to_be_bytes());
+        packet[0x38..0x3c].copy_from_slice(&bpm_x10.to_be_bytes());
+        packet
+    }
+
+    #[test]
+    fn precise_playhead_runs_at_the_pitch_and_goes_stale() {
+        let start = Instant::now();
+        let mut clock = PioneerClockState::default();
+        clock.receive_status(&link_status(1, true, 40), start);
+        // +10.00% pitch: 100 ms later the playhead has moved 110 ms.
+        clock.receive_absolute_position(&absolute_position(1, 300, 60_000, 1000, 1320), start);
+        let later = start + Duration::from_millis(100);
+        let deck = clock.devices(later).pop().unwrap();
+        let (ms, source) = deck_playhead(&deck, None).unwrap();
+        assert_eq!(source, PlayheadSource::Precise);
+        assert!((ms - 60_110.0).abs() < 0.5, "{ms}");
+        // Paused: the playhead holds.
+        clock.receive_status(&link_status_state(1, true, 40, false, false, false), later);
+        let deck = clock.devices(later + Duration::from_millis(50)).pop().unwrap();
+        assert!((deck.precise_playhead_ms.unwrap() - 60_000.0).abs() < 0.5);
+        // No packet for longer than the stream's gap tolerance: not precise.
+        let stale = clock.devices(start + Duration::from_millis(400)).pop().unwrap();
+        assert_eq!(stale.precise_playhead_ms, None);
+    }
+
+    #[test]
+    fn beat_grid_playhead_follows_beat_packets_not_a_stale_status_beat() {
+        let start = Instant::now();
+        let mut clock = PioneerClockState::default();
+        // 120 BPM; the grid's first beat is 250 ms in.
+        let track = ProDjLinkTrackInfo {
+            bpm: 120.0,
+            beat_grid: (1..=64)
+                .map(|n| ProDjLinkBeatGridEntry {
+                    beat_number: n,
+                    beat_in_bar: ((n - 1) % 4 + 1) as u8,
+                    bpm: 120.0,
+                    time_ms: 250 + (n - 1) * 500,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        clock.receive_status(&link_status(1, true, 8), start);
+        clock.receive_beat(&link_beat(1, 120.0, 4), 0, start);
+        // The next beat packet lands before status reports beat 9.
+        let beat = start + Duration::from_millis(500);
+        clock.receive_beat(&link_beat(1, 120.0, 1), 0, beat);
+        let deck = clock.devices(beat + Duration::from_millis(125)).pop().unwrap();
+        let (ms, source) = deck_playhead(&deck, Some(&track)).unwrap();
+        assert_eq!(source, PlayheadSource::BeatGrid);
+        // Beat 9 starts at 4250 ms; a quarter beat in.
+        assert!((ms - 4375.0).abs() < 1.0, "{ms}");
+        // Status now agrees; a jump to beat 33 resyncs between beat packets.
+        clock.receive_status(&link_status(1, true, 9), beat + Duration::from_millis(150));
+        clock.receive_status(&link_status(1, true, 33), beat + Duration::from_millis(300));
+        let deck = clock.devices(beat + Duration::from_millis(300)).pop().unwrap();
+        let (ms, _) = deck_playhead(&deck, Some(&track)).unwrap();
+        assert!(ms >= 16_250.0 && ms < 16_750.0, "{ms}");
     }
 
     fn link_status_state(
@@ -2443,67 +2643,19 @@ mod tests {
         assert!((two.bar_phase - 0.625).abs() < 0.001);
     }
 
-    #[test]
-    fn pioneer_energy_follows_rekordbox_waveform_without_audio_capture() {
-        let devices = vec![PioneerDevice {
-            number: 2,
+    fn test_deck(number: u8, playing: bool) -> PioneerDevice {
+        PioneerDevice {
+            number,
             name: "CDJ-TEST".into(),
             tempo_master: true,
-            playing: true,
-            cued: false,
-            on_air: true,
-            looping: false,
-            beat_number: 51,
-            playhead_ms: 50_000,
-            track_length_secs: 100,
-            pitch_percent: 0.0,
-            track_bpm: 60.0,
-            effective_bpm: 60.0,
-            beat_phase: 0.0,
-            bar_phase: 0.5,
-            beat_elapsed_secs: 0.0,
-            beat_remaining_secs: 1.0,
-            bar_elapsed_secs: 2.0,
-            bar_remaining_secs: 2.0,
-            phase_available: true,
-            next_beat_ms: 1000,
-            second_beat_ms: 2000,
-            next_bar_ms: 2000,
-            fourth_beat_ms: 4000,
-            second_bar_ms: 6000,
-            eighth_beat_ms: 8000,
-            synced: true,
-            beat_in_bar: 3,
-            play_state: 0x03,
-            status_flags: 0x78,
-            beats_until_cue: None,
-        }];
-        let tracks = HashMap::from([(
-            2,
-            ProDjLinkTrackInfo {
-                deck: 2,
-                duration_seconds: 100,
-                bpm: 60.0,
-                waveform_detail: vec![64; 10],
-                ..Default::default()
-            },
-        )]);
-        let energy = pioneer_energy(&devices, &tracks, 2, 0.0);
-        assert!((energy - (64.0f32 / 255.0).sqrt()).abs() < 1e-4);
-    }
-
-    #[test]
-    fn pioneer_energy_has_transport_fallback_but_stops_with_the_deck() {
-        let mut devices = vec![PioneerDevice {
-            number: 1,
-            name: "CDJ-TEST".into(),
-            tempo_master: true,
-            playing: true,
+            playing,
             cued: false,
             on_air: true,
             looping: false,
             beat_number: 1,
+            beat_position: Some(0.0),
             playhead_ms: 0,
+            precise_playhead_ms: None,
             track_length_secs: 0,
             pitch_percent: 0.0,
             track_bpm: 0.0,
@@ -2526,12 +2678,77 @@ mod tests {
             play_state: 0x03,
             status_flags: 0x78,
             beats_until_cue: None,
+        }
+    }
+
+    #[test]
+    fn pioneer_sound_follows_rekordbox_waveform_without_audio_capture() {
+        let devices = vec![PioneerDevice {
+            beat_number: 51,
+            beat_position: Some(50.0),
+            track_bpm: 60.0,
+            ..test_deck(2, true)
         }];
+        let tracks = HashMap::from([(
+            2,
+            ProDjLinkTrackInfo {
+                deck: 2,
+                duration_seconds: 100,
+                bpm: 60.0,
+                waveform_detail: vec![64; 10],
+                ..Default::default()
+            },
+        )]);
+        let sound = pioneer_sound(&devices, &tracks, 2, 0.0, 0.0);
+        assert!((sound.level - (64.0f32 / 255.0).sqrt()).abs() < 1e-4);
+        assert_eq!(sound.bands, None, "no 3-band analysis, no bands");
+    }
+
+    #[test]
+    fn pioneer_sound_reads_three_bands_at_the_precise_playhead() {
+        use crate::prolink_analysis::{build_three_band_detail, parse_three_band_detail};
+        // Two seconds: bass-heavy for the first, treble-heavy for the second.
+        let entries: Vec<[u8; 3]> = (0..300)
+            .map(|i| if i < 150 { [200, 60, 20] } else { [20, 60, 200] })
+            .collect();
+        let bands = parse_three_band_detail(&build_three_band_detail(&entries)).unwrap();
+        let tracks = HashMap::from([(
+            1,
+            ProDjLinkTrackInfo {
+                deck: 1,
+                duration_seconds: 2,
+                bpm: 120.0,
+                waveform_detail: vec![128; 20],
+                bands: Some(Arc::new(bands)),
+                ..Default::default()
+            },
+        )]);
+        let at = |ms: f64, latency: f32| {
+            let deck = PioneerDevice {
+                precise_playhead_ms: Some(ms),
+                ..test_deck(1, true)
+            };
+            pioneer_sound(&[deck], &tracks, 1, 0.0, latency)
+                .bands
+                .expect("bands")
+        };
+        let early = at(500.0, 0.0);
+        assert!(early[0] > 0.9 && early[2] < 0.2, "{early:?}");
+        let late = at(1500.0, 0.0);
+        assert!(late[2] > 0.9 && late[0] < 0.2, "{late:?}");
+        // A +600 ms latency offset reads where the room is: still the bass half.
+        assert!(at(1500.0, 600.0)[0] > 0.9);
+    }
+
+    #[test]
+    fn pioneer_energy_has_transport_fallback_but_stops_with_the_deck() {
+        let mut devices = vec![test_deck(1, true)];
         let tracks = HashMap::new();
-        assert!((pioneer_energy(&devices, &tracks, 1, 0.0) - 0.70).abs() < 1e-4);
-        assert!(pioneer_energy(&devices, &tracks, 1, 0.5) < 0.48);
+        let level = |devices: &[PioneerDevice], phase| pioneer_sound(devices, &tracks, 1, phase, 0.0).level;
+        assert!((level(&devices, 0.0) - 0.70).abs() < 1e-4);
+        assert!(level(&devices, 0.5) < 0.48);
         devices[0].playing = false;
-        assert_eq!(pioneer_energy(&devices, &tracks, 1, 0.0), 0.0);
+        assert_eq!(level(&devices, 0.0), 0.0);
     }
 
     #[test]
@@ -2906,6 +3123,48 @@ mod tests {
             assert_eq!(effects.len(), 1, "{event:?} created extra effects");
             assert_eq!(effects[0].cfg.kind, crate::layers::EffectKind::Ring);
         }
+    }
+
+    /// The simulator's CDJ-3000-style position stream gives precise playheads,
+    /// and its tracks' 3-band analysis reaches `pioneer_sound`.
+    #[test]
+    fn simulated_players_give_precise_playheads_and_bands() {
+        use crate::prolink_sim::{ProlinkSim, SimPacket};
+        let mut sim = ProlinkSim::new();
+        let mut clock = PioneerClockState::default();
+        let mut tracks = HashMap::new();
+        let start = Instant::now();
+        let step = 0.01;
+        let mut now = start;
+        for n in 1..=500u64 {
+            now = start + Duration::from_secs_f64(n as f64 * step);
+            let out = sim.step(step);
+            for (deck, info) in out.tracks {
+                match info {
+                    Some(info) => tracks.insert(deck, info),
+                    None => tracks.remove(&deck),
+                };
+            }
+            for packet in out.packets {
+                match packet {
+                    SimPacket::Beat(p) => {
+                        clock.receive_absolute_position(&p, now);
+                        clock.receive_beat(&p, 0, now);
+                    }
+                    SimPacket::Status(p) => {
+                        clock.receive_status(&p, now);
+                    }
+                    SimPacket::Discovery(_) => {}
+                }
+            }
+        }
+        let devices = clock.devices(now);
+        let playing = devices.iter().find(|d| d.playing).expect("deck 1 plays");
+        let (ms, source) = deck_playhead(playing, tracks.get(&playing.number)).unwrap();
+        assert_eq!(source, PlayheadSource::Precise);
+        assert!((ms - 5000.0).abs() < 40.0, "five seconds in: {ms}");
+        let sound = pioneer_sound(&devices, &tracks, playing.number, 0.0, 0.0);
+        assert!(sound.bands.is_some(), "{sound:?}");
     }
 
     /// The simulated players (prolink_sim.rs) through the real handlers, at

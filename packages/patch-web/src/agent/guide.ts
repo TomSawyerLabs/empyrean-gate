@@ -238,7 +238,9 @@ export function agentGuide(core: PatchCore, options: GuideOptions = {}): string 
       "bridge), fill-ins, loops, hot-cue jumps and crossfades, every `dj_link` output and event moving as the gate " +
       "would read them, and a synthetic groove on `audio` that follows the set (a breakdown drops the kick; the " +
       "visitor's microphone can replace it). Off the gate's network `dj_link.active` is 0 and the rest reads 0 " +
-      "(`mix` holds 0.5): fall back to `audio` there. Taps and strokes on the gate's " +
+      "(`mix` holds 0.5): fall back to `audio` there. `dj_link.bass` / `mid` / `treble` are rekordbox's 3-band " +
+      "analysis of the sounding track at its playhead (not the mixer's EQ); a gate with no audio interface feeds " +
+      "them to `audio`'s bands too. Taps and strokes on the gate's " +
       "touch screens arrive through `effects_in` / `touch_dabs` (render them with `render_effects` / `render_points` " +
       "and blend them over the picture, as most presets do, so people can play with the pattern).",
     "",

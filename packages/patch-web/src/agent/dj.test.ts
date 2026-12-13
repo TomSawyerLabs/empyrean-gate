@@ -23,7 +23,7 @@ describe("dj_deck", () => {
     expect(s.decks[0].mode).toBe("playing");
     expect(s.decks[1].mode).toBe("cued");
     expect(s.dj_link_outputs.active).toBe(1);
-    expect(Object.keys(s.dj_link_outputs)).toHaveLength(18);
+    expect(Object.keys(s.dj_link_outputs)).toHaveLength(21);
   });
 
   test("start_at moves the set and is where a restart begins", async () => {

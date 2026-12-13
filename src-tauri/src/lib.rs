@@ -24,6 +24,7 @@ pub mod peer;
 pub mod display;
 pub mod power;
 pub mod prolink_analysis;
+pub mod prolink_db;
 pub mod prolink_sim;
 pub mod protocol;
 pub mod public;

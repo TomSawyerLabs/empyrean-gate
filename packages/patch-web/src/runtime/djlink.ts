@@ -49,6 +49,9 @@ export const DJ_SCALARS = [
   "phrase_kind",
   "phrase_progress",
   "phrase_fill",
+  "bass",
+  "mid",
+  "treble",
 ] as const;
 export type DjScalar = (typeof DJ_SCALARS)[number];
 
@@ -361,6 +364,8 @@ interface CdjStatus {
   layout: TrackLayout | null;
   /** Analysed level at the playhead (rekordbox waveform). */
   level: number;
+  /** Analysed bass, mid and treble at the playhead (rekordbox 3-band). */
+  bands: [number, number, number];
 }
 
 /** The gate's reading of the LINK: rhythm.rs's status diff, the engine's
@@ -464,7 +469,9 @@ class GateView {
     const active = cdjs.length > 0;
     let candidates = cdjs.filter((s) => s.playing && (followed > 0 && followed < 32 ? s.player === followed : s.onAir));
     if (candidates.length === 0) candidates = cdjs.filter((s) => s.playing);
-    const energy = active ? clamp01(candidates.reduce((m, s) => Math.max(m, s.level), 0)) : 0;
+    const loudest = candidates.reduce<CdjStatus | null>((m, s) => (!m || s.level > m.level ? s : m), null);
+    const energy = active && loudest ? clamp01(loudest.level) : 0;
+    const bands = active && loudest ? loudest.bands : [0, 0, 0];
 
     const side = (p: number) => (p === 1 ? -1 : p === 2 ? 1 : 0);
     const player = active ? followed : 0;
@@ -487,6 +494,9 @@ class GateView {
       phrase_kind: at ? PHRASE_CODES[at.phrase.kind] : 0,
       phrase_progress: at ? at.progress : 0,
       phrase_fill: at?.fill ? 1 : 0,
+      bass: bands[0],
+      mid: bands[1],
+      treble: bands[2],
     };
     DJ_SCALARS.forEach((name, i) => (out[i] = values[name]));
     return events;
@@ -566,7 +576,7 @@ const FRAME = 1 / 60;
 
 /**
  * Two CDJs, a mixer, an Auto DJ, and the gate reading them. `step(dt)` every
- * frame gives the events that fired; `scalars()` the 18 values for
+ * frame gives the events that fired; `scalars()` the 21 values for
  * `setDjLink`; `audio()` what the room hears, for `setAudio`. A function of
  * time from `reset(at)` while Auto plays, so a capture repeats.
  *
@@ -865,6 +875,14 @@ export class DjLinkSim {
     return d.fader * x;
   }
 
+  /** The track's analysis at the playhead, as the gate reads it from
+   * rekordbox's waveforms: the level and the 3-band bass/mid/treble. */
+  private analysis(l: TrackLayout | null, d: Deck): Pick<CdjStatus, "level" | "bands"> {
+    if (!l || !d.playing) return { level: 0, bands: [0, 0, 0] };
+    const s = trackSound(l, d.pos, this.t);
+    return { level: s.level, bands: [s.bass, s.mid, s.treble] };
+  }
+
   private status(d: Deck): CdjStatus {
     const l = d.layout(this.crate);
     const beat = d.beat(this.crate);
@@ -880,7 +898,7 @@ export class DjLinkSim {
       ticks: d.ticks,
       track: d.track,
       layout: l,
-      level: l && d.playing ? trackSound(l, d.pos, this.t).level : 0,
+      ...this.analysis(l, d),
     };
   }
 

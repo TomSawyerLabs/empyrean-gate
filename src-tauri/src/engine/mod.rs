@@ -1355,6 +1355,32 @@ fn hybrid_audio_level(
     }
 }
 
+/// Bands, their attenuated twins and the onset for one audio source, under
+/// the same rule as `hybrid_audio_level`: a live interface keeps its own;
+/// rekordbox's bands from the LINK stand in only when that source is not live
+/// and the sounding deck's track has a 3-band (or colour) analysis.
+fn hybrid_bands(
+    audio: &crate::state::AudioFeatures,
+    pioneer_selected: bool,
+    link_usable: bool,
+    link: &crate::rhythm::LinkSound,
+    link_att: [f32; 3],
+) -> ([f32; 3], [f32; 3], f32) {
+    if pioneer_selected
+        && link_usable
+        && !audio.active
+        && let Some(bands) = link.bands
+    {
+        (bands, link_att, link.onset)
+    } else {
+        (
+            [audio.bass, audio.mid, audio.treble],
+            [audio.bass_att, audio.mid_att, audio.treble_att],
+            audio.onset,
+        )
+    }
+}
+
 /// Detects only a sustained, dramatic collapse in master audio energy. The
 /// reference follows rises quickly and falls slowly, so ordinary groove dynamics
 /// do not look like a fader cut. Once latched, darkness holds until sound returns.
@@ -1672,8 +1698,8 @@ fn transition_layers(
 mod beat_time_tests {
     use super::{
         AudioBrightnessFollower, MasterDropDetector, apply_stack_to_config, effective_beat_phase,
-        hybrid_audio_level, pioneer_visual_signal_active, stack_from_config, transition_layers,
-        walked_speed,
+        hybrid_audio_level, hybrid_bands, pioneer_visual_signal_active, stack_from_config,
+        transition_layers, walked_speed,
     };
     use crate::config::{AppConfig, BeatTime, SavedStack};
     use crate::layers::MAX_LAYERS;
@@ -1716,6 +1742,45 @@ mod beat_time_tests {
             0.83,
             "ordinary audio mode is unchanged"
         );
+    }
+
+    #[test]
+    fn link_bands_stand_in_only_for_a_silent_source_in_link_mode() {
+        let live = crate::state::AudioFeatures {
+            active: true,
+            bass: 0.9,
+            treble: 0.1,
+            bass_att: 0.8,
+            onset: 0.5,
+            ..Default::default()
+        };
+        let silent = crate::state::AudioFeatures::default();
+        let link = crate::rhythm::LinkSound {
+            level: 0.6,
+            bands: Some([0.2, 0.4, 0.7]),
+            onset: 1.0,
+        };
+        let att = [0.25, 0.35, 0.6];
+        assert_eq!(
+            hybrid_bands(&live, true, true, &link, att),
+            ([0.9, 0.0, 0.1], [0.8, 0.0, 0.0], 0.5),
+            "a healthy interface keeps its own bands in LINK mode"
+        );
+        assert_eq!(
+            hybrid_bands(&silent, true, true, &link, att),
+            ([0.2, 0.4, 0.7], att, 1.0),
+            "rekordbox's bands fill in without an interface"
+        );
+        assert_eq!(
+            hybrid_bands(&silent, false, true, &link, att).0,
+            [0.0; 3],
+            "only in LINK mode"
+        );
+        let no_bands = crate::rhythm::LinkSound {
+            bands: None,
+            ..link
+        };
+        assert_eq!(hybrid_bands(&silent, true, true, &no_bands, att).0, [0.0; 3]);
     }
 
     #[test]
@@ -2190,6 +2255,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
     let mut tap_spin_walk = LayerWalk::default();
     let mut dj_fade_position = 0.5f32;
     let mut dj_fade_activity = 0.0f32;
+    let mut link_band_att = [0.0f32; 3];
     let mut master_drop = MasterDropDetector::default();
     let mut audio_brightness = AudioBrightnessFollower::default();
 
@@ -2816,24 +2882,35 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             pioneer_visual.active,
             !pioneer_devices.is_empty(),
         );
-        let link_energy = if link_visual_active {
-            let tracked = crate::rhythm::pioneer_energy(
+        let link_sound = if link_visual_active {
+            let tracked = crate::rhythm::pioneer_sound(
                 &pioneer_devices,
                 &state.pioneer_tracks.lock(),
                 pioneer_visual.player,
                 pioneer_clock.beat_phase,
+                clock_latency,
             );
-            if tracked > 0.0 || !pioneer_devices.is_empty() {
+            if tracked.level > 0.0 || !pioneer_devices.is_empty() {
                 tracked
             } else {
                 // Beat-only LINK implementations have neither player status nor
                 // waveform metadata. The usable clock is still an honest proof
                 // of playback, so do not make their visuals look disconnected.
-                crate::rhythm::pioneer_transport_energy(pioneer_clock.beat_phase)
+                crate::rhythm::LinkSound {
+                    level: crate::rhythm::pioneer_transport_energy(pioneer_clock.beat_phase),
+                    ..Default::default()
+                }
             }
         } else {
-            0.0
+            crate::rhythm::LinkSound::default()
         };
+        let link_energy = link_sound.level;
+        let link_bands = link_sound.bands.unwrap_or_default();
+        // The bands' ~0.25 s "attenuated" twins, as the audio path keeps them.
+        let att_k = 1.0 - (-dt / 0.25).exp();
+        for (att, band) in link_band_att.iter_mut().zip(link_bands) {
+            *att += (band - *att) * att_k;
+        }
         let dj_visual_active = link_visual_active;
         let dj_fade_target = match (pioneer_visual.deck_1_on_air, pioneer_visual.deck_2_on_air) {
             (true, false) => 0.0,
@@ -2946,6 +3023,13 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             let locked_total =
                 beat_locks[i].step(source_total, base_bpm, dt, quantum, beat_time_changed);
             let (base_phase, base_count) = phase_lock::split_total(locked_total);
+            let ([bass, mid, treble], [bass_att, mid_att, treble_att], onset) = hybrid_bands(
+                a,
+                pioneer_selected,
+                external_clock.usable,
+                &link_sound,
+                link_band_att,
+            );
             audio[i] = AudioUniform {
                 // LINK supplies phase/BPM below, but a configured interface
                 // remains the amplitude source. Fall back to analyzed-track
@@ -2957,10 +3041,10 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     external_clock.usable,
                     link_energy,
                 ),
-                bass: a.bass,
-                mid: a.mid,
-                treble: a.treble,
-                onset: a.onset,
+                bass,
+                mid,
+                treble,
+                onset,
                 beat_phase: effective_beat_phase(base_phase, base_count, cfg.render.beat_time),
                 bpm: base_bpm * cfg.render.beat_time.multiplier(),
                 // Manual and transport clocks are authoritative. In particular,
@@ -2974,9 +3058,9 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 } else {
                     a.bpm_conf
                 },
-                bass_att: a.bass_att,
-                mid_att: a.mid_att,
-                treble_att: a.treble_att,
+                bass_att,
+                mid_att,
+                treble_att,
                 _pad2: 0.0,
             };
         }
@@ -3653,6 +3737,9 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             phrase_fill: active_phrase
                 .as_ref()
                 .map_or(0.0, |(_, phrase)| f32::from(phrase.fill_in_active)),
+            bass: link_bands[0],
+            mid: link_bands[1],
+            treble: link_bands[2],
             event_seq: dj_events.seq,
         };
         // Raw touches: the evaluator's view uses this frame's rotation (the
@@ -4487,7 +4574,8 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 let pioneer_tracks = state.pioneer_tracks.lock();
                 st.pro_dj_link_devices = pioneer_devices
                     .iter()
-                    .map(|device| crate::protocol::ProDjLinkDeviceInfo {
+                    .map(|device| (device, crate::rhythm::deck_playhead(device, pioneer_tracks.get(&device.number))))
+                    .map(|(device, playhead)| crate::protocol::ProDjLinkDeviceInfo {
                         number: device.number,
                         name: device.name.clone(),
                         tempo_master: device.tempo_master,
@@ -4506,7 +4594,10 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                                     device.beat_phase,
                                 )
                             }),
-                        playhead_ms: device.playhead_ms,
+                        playhead_ms: playhead.map_or(device.playhead_ms, |(ms, _)| ms.max(0.0) as u32),
+                        playhead_source: playhead
+                            .map_or("", |(_, source)| source.label())
+                            .into(),
                         track_length_secs: device.track_length_secs,
                         pitch_percent: device.pitch_percent,
                         track_bpm: device.track_bpm,

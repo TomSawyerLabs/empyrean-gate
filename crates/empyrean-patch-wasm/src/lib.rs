@@ -565,7 +565,8 @@ impl PatchSim {
     /// PRO DJ LINK scalars in `DjLinkInputs` field order: active, energy,
     /// deck, deck_side, event_deck, event_side, playing, on_air,
     /// deck_1_on_air, deck_2_on_air, looping, mix, mix_activity, beat_in_bar,
-    /// phrase_active, phrase_kind, phrase_progress, phrase_fill.
+    /// phrase_active, phrase_kind, phrase_progress, phrase_fill, bass, mid,
+    /// treble.
     #[wasm_bindgen(js_name = setDjLink)]
     pub fn set_dj_link(&mut self, f: &[f32]) {
         let at = |i: usize| f.get(i).copied().unwrap_or(0.0);
@@ -589,6 +590,9 @@ impl PatchSim {
             phrase_kind: at(15),
             phrase_progress: at(16),
             phrase_fill: at(17),
+            bass: at(18),
+            mid: at(19),
+            treble: at(20),
             event_seq: seq,
         };
     }

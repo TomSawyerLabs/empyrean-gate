@@ -1110,6 +1110,21 @@ pub const TYPES: &[NodeType] = &[
                 "1 during the current phrase's fill-in.",
             ),
             port(
+                "bass",
+                Shape::Scalar,
+                "Bass 0..1 at the sounding deck's playhead, from rekordbox's 3-band waveform (or its colour waveform); 0 when the track has neither. The analysis of the track, not the mixer's EQ.",
+            ),
+            port(
+                "mid",
+                Shape::Scalar,
+                "Mids 0..1 at the sounding deck's playhead, as `bass`.",
+            ),
+            port(
+                "treble",
+                Shape::Scalar,
+                "Highs 0..1 at the sounding deck's playhead, as `bass`.",
+            ),
+            port(
                 "play",
                 Shape::Event,
                 "Fires when a deck starts playing (event_deck says which).",

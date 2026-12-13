@@ -379,6 +379,7 @@ export function RhythmPanel({ config }: { config: AppConfig }) {
                   {deck.track_length_secs > 0
                     ? ` · ${formatTrackTime(deck.playhead_ms / 1000)} / ${formatTrackTime(deck.track_length_secs)}`
                     : ""}
+                  {deck.playhead_source ? ` · ${deck.playhead_source} timing` : ""}
                   {"  "}
                 </span>
               ))}

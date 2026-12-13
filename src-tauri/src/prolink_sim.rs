@@ -3,7 +3,7 @@
 //! with no CDJs on its network. It emits the packets real players do (status
 //! on UDP 50002, beats and absolute position on 50001, keepalives on 50000)
 //! and the track metadata a dbserver fetch would bring (rekordbox phrases, a
-//! waveform, the beat grid); rhythm.rs feeds them through its own handlers,
+//! waveform, a 3-band waveform, the beat grid); rhythm.rs feeds them through its own handlers,
 //! so everything downstream is the real path.
 //!
 //! The decks and the Auto DJ are a port of the web runtime's simulator
@@ -252,7 +252,8 @@ pub struct SimOutput {
 
 /// How often each player sends status, absolute position and keepalives.
 const STATUS_EVERY: f64 = 0.2;
-const POSITION_EVERY: f64 = 0.1;
+/// CDJ-3000s send absolute position every 30 ms.
+const POSITION_EVERY: f64 = 0.03;
 const KEEPALIVE_EVERY: f64 = 1.5;
 
 /// The two players, the mixer and the Auto DJ.
@@ -800,14 +801,14 @@ impl ProlinkSim {
     fn position_packet(&self, i: usize) -> Vec<u8> {
         let d = &self.decks[i];
         let beats = d.track.map_or(0, |t| self.layouts[t].beats) as f64;
-        let mut p = Self::header(0x0b, 0x32);
+        let mut p = Self::header(0x0b, 0x3c);
         Self::name_at(&mut p, 0x0b);
         p[0x21] = d.player;
         let spb = 60.0 / self.bpm;
-        p[0x24..0x28].copy_from_slice(&((beats * spb).round() as u32).to_be_bytes());
+        p[0x24..0x28].copy_from_slice(&((beats * spb) as u32).to_be_bytes());
         p[0x28..0x2c].copy_from_slice(&((d.pos * spb * 1000.0) as u32).to_be_bytes());
         p[0x2c..0x30].copy_from_slice(&0i32.to_be_bytes());
-        p[0x30..0x32].copy_from_slice(&((self.bpm * 10.0).round() as u16).to_be_bytes());
+        p[0x38..0x3c].copy_from_slice(&((self.bpm * 10.0).round() as u32).to_be_bytes());
         p
     }
 
@@ -845,6 +846,11 @@ impl ProlinkSim {
             .collect();
         let detail = waveform(layout, 1200);
         let preview = waveform(layout, 400);
+        // Through the real PWV7 parser, as a dbserver answer would go.
+        let bands = crate::prolink_analysis::parse_three_band_detail(
+            &crate::prolink_analysis::build_three_band_detail(&three_band(layout, self.bpm)),
+        )
+        .map(std::sync::Arc::new);
         Some(ProDjLinkTrackInfo {
             deck: d.player,
             source_player: d.player,
@@ -870,6 +876,7 @@ impl ProlinkSim {
             }),
             waveform_preview: preview,
             waveform_detail: detail,
+            bands,
             ..Default::default()
         })
     }
@@ -922,6 +929,61 @@ fn phrase_level(kind: &str, progress: f64) -> f64 {
         _ => (0.5, 0.5),
     };
     a + (b - a) * progress
+}
+
+/// How each kind of phrase sounds: kick (0 none, 0.5 half time), bassline,
+/// mids, and highs from → to across the phrase (`CHARACTER` in djlink.ts).
+fn phrase_character(kind: &str) -> (f64, f64, f64, (f64, f64)) {
+    match kind {
+        "intro" => (1.0, 0.45, 0.3, (0.4, 0.5)),
+        "up" => (1.0, 0.6, 0.5, (0.4, 0.9)),
+        "chorus" => (1.0, 1.0, 0.7, (0.7, 0.75)),
+        "down" => (0.0, 0.15, 0.65, (0.25, 0.35)),
+        "outro" => (1.0, 0.6, 0.3, (0.45, 0.3)),
+        "verse" => (1.0, 0.75, 0.55, (0.5, 0.55)),
+        "bridge" => (0.5, 0.4, 0.6, (0.35, 0.45)),
+        _ => (0.0, 0.0, 0.0, (0.0, 0.0)),
+    }
+}
+
+/// A 3-band detail waveform (`[low, mid, high]` at 150 entries a second)
+/// for the track at `bpm`: the web simulator's `trackSound` bands without
+/// their time-based texture. Kicks, half-time and fill-in snare rolls show.
+fn three_band(layout: &TrackLayout, bpm: f64) -> Vec<[u8; 3]> {
+    let per_beat = crate::prolink_analysis::DETAIL_ENTRIES_PER_SECOND * 60.0 / bpm;
+    let count = (layout.beats as f64 * per_beat) as usize;
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    (0..count)
+        .map(|i| {
+            let pos = i as f64 / per_beat;
+            let beat = pos.floor() as u32 + 1;
+            let phase = pos - pos.floor();
+            let Some(p) = layout
+                .phrases
+                .iter()
+                .find(|p| beat >= p.start && beat <= p.end)
+            else {
+                return [0; 3];
+            };
+            let (kick_kind, bass, mid, (treble_a, treble_b)) = phrase_character(&p.kind);
+            let progress =
+                ((beat - p.start) as f64 + phase) / (p.end - p.start + 1) as f64;
+            let fill = p.fill_from.is_some_and(|from| beat >= from);
+            let kick_on = kick_kind >= 1.0 || (kick_kind > 0.0 && beat % 2 == 1);
+            let kick = if fill || !kick_on { 0.0 } else { (-phase * 7.0).exp() };
+            let roll = if fill {
+                (-((pos * 4.0) % 1.0) * 14.0).exp() * (0.6 + 0.4 * phase)
+            } else {
+                0.0
+            };
+            let treble = treble_a + (treble_b - treble_a) * progress;
+            [
+                byte(bass * (0.3 + 0.7 * kick * 0.85)),
+                byte(mid + 0.25 * roll),
+                byte(treble * 0.85 + 0.2 * kick + 0.3 * roll),
+            ]
+        })
+        .collect()
 }
 
 /// A rekordbox-style waveform of `samples` heights 0..255 over the track.
@@ -1077,6 +1139,32 @@ mod tests {
             (f64::from(layout.beats) * 60.0 / 122.0).round() as u32
         );
         assert!(info.waveform_detail.iter().any(|&h| h > 200));
+    }
+
+    #[test]
+    fn simulated_tracks_carry_a_three_band_analysis_with_kicks() {
+        use crate::prolink_analysis::BandSource;
+        let mut sim = ProlinkSim::new();
+        let info = sim.step(0.0).tracks[0].1.clone().unwrap();
+        let bands = info.bands.expect("3-band analysis");
+        assert_eq!(bands.source, BandSource::ThreeBand);
+        let layout = track_layout(&crate_tracks()[0]);
+        let beat_ms = 60_000.0 / set_bpm();
+        assert!((bands.duration_ms() - f64::from(layout.beats) * beat_ms).abs() < 10.0);
+        let at = |beat: u32, phase: f64| {
+            bands
+                .at((f64::from(beat - 1) + phase) * beat_ms)
+                .expect("inside the track")
+        };
+        let driving = layout
+            .phrases
+            .iter()
+            .find(|p| matches!(p.kind.as_str(), "chorus" | "verse" | "up"))
+            .expect("a phrase with a full kick");
+        let on = at(driving.start + 1, 0.02);
+        let off = at(driving.start + 1, 0.6);
+        assert!(on[0] > off[0] * 2.0, "kick bass {on:?} vs off-beat {off:?}");
+        assert!(bands.onsets_ms.len() > layout.beats as usize / 4);
     }
 
     #[test]

@@ -71,6 +71,9 @@ pub struct DjLinkInputs {
     pub phrase_kind: f32,
     pub phrase_progress: f32,
     pub phrase_fill: f32,
+    pub bass: f32,
+    pub mid: f32,
+    pub treble: f32,
     pub event_seq: [u64; DJ_EVENT_COUNT],
 }
 
@@ -544,6 +547,9 @@ impl Runtime {
                     o.insert("phrase_kind".into(), dj.phrase_kind);
                     o.insert("phrase_progress".into(), dj.phrase_progress);
                     o.insert("phrase_fill".into(), dj.phrase_fill);
+                    o.insert("bass".into(), dj.bass);
+                    o.insert("mid".into(), dj.mid);
+                    o.insert("treble".into(), dj.treble);
                     let st = &mut self.state[node];
                     for (event, port) in DJ_EVENT_PORTS.iter().enumerate() {
                         if st.prev_dj_seq[event] != u64::MAX

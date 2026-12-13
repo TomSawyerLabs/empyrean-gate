@@ -743,7 +743,11 @@ pub struct ProDjLinkDeviceInfo {
     pub looping: bool,
     pub beat_number: u64,
     pub phrase: Option<ProDjLinkActivePhrase>,
+    /// Where the deck is in its track, ms (see `playhead_source`).
     pub playhead_ms: u32,
+    /// How the playhead is known: "precise" (CDJ-3000 absolute position),
+    /// "beat grid", "tempo", or "" when it isn't.
+    pub playhead_source: String,
     pub track_length_secs: u32,
     pub pitch_percent: f32,
     pub track_bpm: f32,
@@ -870,6 +874,10 @@ pub struct ProDjLinkTrackInfo {
     pub waveform_preview: Vec<u8>,
     /// Full waveform downsampled to at most 1200 normalized height samples.
     pub waveform_detail: Vec<u8>,
+    /// Low/mid/high over the track at full detail, from rekordbox's 3-band
+    /// or colour waveform. Engine-only: too large for the status stream.
+    #[serde(skip)]
+    pub bands: Option<std::sync::Arc<crate::prolink_analysis::TrackBands>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]

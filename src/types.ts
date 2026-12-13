@@ -593,6 +593,8 @@ export interface ProDjLinkDeviceInfo {
   beat_number: number;
   phrase: ProDjLinkActivePhrase | null;
   playhead_ms: number;
+  /** "precise" (CDJ-3000 absolute position), "beat grid", "tempo", or "". */
+  playhead_source: string;
   track_length_secs: number;
   pitch_percent: number;
   track_bpm: number;
