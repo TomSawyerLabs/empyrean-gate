@@ -1374,7 +1374,8 @@ export default function App() {
       {status?.firewall_pending && (
         <div className="banner warn">
           Windows Firewall hasn't been authorized — phones and iPads on the LAN
-          may not be able to connect.{" "}
+          may not be able to connect, and controller scans and PRO DJ LINK decks
+          may go unheard.{" "}
           {IS_LOCAL_UI ? (
             <button className="ghost" onClick={() => client.authorizeFirewall()}>
               Authorize

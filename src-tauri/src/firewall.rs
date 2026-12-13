@@ -14,6 +14,11 @@
 //!   this rule a controller scan silently finds nothing on a network full of
 //!   working PixLites. Same rule name as the TCP rule so the `delete` above
 //!   still cleans both up.
+//! - **PRO DJ LINK (UDP 50000/50001/50002)**: decks broadcast keepalives and
+//!   beats, and send status to the identity we announce — none of it a reply
+//!   Windows recognizes, so it is dropped the same way. Shares the UDP rule. A
+//!   machine authorized before a port joined the list fails the check below,
+//!   so the banner comes back and one more Authorize click adds it.
 //! - **Windows Update active hours**: 15:00→09:00 (the 18 h max), so automatic
 //!   update restarts can only land 09:00–15:00 — people are at the gate until
 //!   well past 5am. Manual (SmartActiveHoursState=0) so Windows can't drift
@@ -51,6 +56,12 @@ fn rule_name() -> &'static str {
     "Empyrean Gate"
 }
 
+/// Inbound UDP the show machine must admit: controller discovery (49150,
+/// 49151), sACN discovery (5568), and PRO DJ LINK (50000–50002). Listed
+/// singly, not as a range, so the check can match each one in `LocalPort`.
+#[cfg(windows)]
+const UDP_PORTS: [u16; 6] = [49150, 49151, 5568, 50000, 50001, 50002];
+
 /// None = could not determine (treat as present; never nag on uncertainty).
 #[cfg(windows)]
 fn rule_exists_windows(port: u16) -> Option<bool> {
@@ -65,6 +76,11 @@ fn rule_exists_windows(port: u16) -> Option<bool> {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().replace('\'', "''"))
         .unwrap_or_default();
+    let udp_ports = UDP_PORTS
+        .iter()
+        .map(|p| format!("'{p}'"))
+        .collect::<Vec<_>>()
+        .join(",");
     let command = format!(
         "if (Get-NetFirewallProfile | Where-Object {{ $_.NotifyOnListen -eq 'True' }}) {{ exit 1 }} \
          $blocked = @(Get-NetFirewallApplicationFilter | \
@@ -74,12 +90,16 @@ fn rule_exists_windows(port: u16) -> Option<bool> {
          $rules = @(Get-NetFirewallRule -DisplayName '{name}' -ErrorAction SilentlyContinue | \
          Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and \
          $_.Action -eq 'Allow' }}); \
+         $tcp = $false; $udp = $false; \
          foreach ($rule in $rules) {{ \
            $p = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule; \
            $a = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $rule; \
-           if ($p.Protocol -eq 'TCP' -and @($p.LocalPort) -contains '{port}' -and \
-               @($a.RemoteAddress) -contains 'LocalSubnet') {{ exit 0 }} \
-         }}; exit 1",
+           if (@($a.RemoteAddress) -notcontains 'LocalSubnet') {{ continue }} \
+           $local = @($p.LocalPort); \
+           if ($p.Protocol -eq 'TCP' -and $local -contains '{port}') {{ $tcp = $true }} \
+           if ($p.Protocol -eq 'UDP' -and \
+               @(@({udp_ports}) | Where-Object {{ $local -notcontains $_ }}).Count -eq 0) {{ $udp = $true }} \
+         }}; if ($tcp -and $udp) {{ exit 0 }}; exit 1",
         name = rule_name(),
     );
     let output = std::process::Command::new("powershell")
@@ -106,13 +126,14 @@ pub fn authorize(port: u16) -> anyhow::Result<()> {
         // failed inside the hidden elevated window). A script file parses its
         // own contents, so quoting survives. Delete any stale rule (old port)
         // first, then add — both inside ONE elevated shell so UAC appears once.
+        let udp_ports = UDP_PORTS.map(|p| p.to_string()).join(",");
         let script = format!(
             "netsh advfirewall firewall delete rule name=\"{name}\" | Out-Null\r\n\
              netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow \
              protocol=TCP localport={port} remoteip=localsubnet profile=any\r\n\
              $fw = $LASTEXITCODE\r\n\
              netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow \
-             protocol=UDP localport=49150,49151,5568 remoteip=localsubnet profile=any | Out-Null\r\n\
+             protocol=UDP localport={udp_ports} remoteip=localsubnet profile=any | Out-Null\r\n\
              $wu = 'HKLM\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings'\r\n\
              reg add $wu /v ActiveHoursStart /t REG_DWORD /d 15 /f | Out-Null\r\n\
              reg add $wu /v ActiveHoursEnd /t REG_DWORD /d 9 /f | Out-Null\r\n\

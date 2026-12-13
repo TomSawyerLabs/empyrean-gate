@@ -1029,8 +1029,10 @@ Safety, because this drives the actual rig from any device on the LAN:
 
 On Windows, discovery replies arrive unsolicited (they answer a broadcast/multicast),
 so the firewall drops them until the **Authorize** button has been used — a scan finds
-nothing on a network full of healthy controllers otherwise. Authorize now adds that
-inbound UDP rule alongside the existing one.
+nothing on a network full of healthy controllers otherwise. Authorize adds that
+inbound UDP rule alongside the TCP one; the same rule admits PRO DJ LINK on UDP
+50000–50002. A machine authorized before a port joined that rule shows the banner
+again, and one more Authorize click adds it.
 
 `bun scripts/fake-pixlite.ts` stands up a fake Mk3 responder, so discovery can be
 exercised without hardware. `bun scripts/addressing-test.ts` drives a running backend
