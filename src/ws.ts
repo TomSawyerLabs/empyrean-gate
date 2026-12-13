@@ -10,6 +10,7 @@ import type {
   GameCommand,
   GameKey,
   LayerCfg,
+  LightReport,
   MiniBatch,
   PatchDoc,
   PreviewFrame,
@@ -552,6 +553,38 @@ export class GateClient {
   }
   reportFileUrl(id: string, file: string): string {
     return `${this.httpBase}/reports/${id}/${file}`;
+  }
+  /** "Why are the lights dark?": the light path now, 30 s of wire level and
+   *  the cause journal. Admin only: the backend refuses a guest with an error
+   *  message, and this rejects at the timeout. Calls in flight together share
+   *  the next reply (it describes the present, whoever asked). */
+  requestLightReport(timeoutMs = 5000): Promise<LightReport> {
+    return new Promise((resolve, reject) => {
+      if (this.ws?.readyState !== WebSocket.OPEN) {
+        reject(new Error("Not connected to the Gate."));
+        return;
+      }
+      const finish = () => {
+        window.clearTimeout(timer);
+        offMessage();
+        offStatus();
+      };
+      const offMessage = this.onMessage((msg) => {
+        if (msg.type !== "light_report") return;
+        finish();
+        resolve(msg.report);
+      });
+      const offStatus = this.onStatus((connected) => {
+        if (connected) return;
+        finish();
+        reject(new Error("Lost the connection to the Gate."));
+      });
+      const timer = window.setTimeout(() => {
+        finish();
+        reject(new Error("The Gate did not answer the light report."));
+      }, timeoutMs);
+      this.send({ type: "light_report" });
+    });
   }
 }
 

@@ -848,6 +848,111 @@ export interface RuntimeStatus {
   diagnostics_path: string;
   diagnostics_active: boolean;
   diagnostics_error: string;
+  /** Every gate between the rendered show and the wire, the effective master
+   *  and the measured wire level ("Why are the lights dark?"). */
+  light_path: LightPath;
+}
+
+/** Channel level of the frames sent to the rig, 0..1. */
+export interface WireLevel {
+  /** The brightest channel. */
+  max: number;
+  /** The average over every channel. */
+  mean: number;
+}
+
+/** A gate whose last change `LightPath.since_secs` reports. */
+export type LightGate =
+  | "sending"
+  | "output_enabled"
+  | "startup"
+  | "follower"
+  | "split_brain"
+  | "close_grace"
+  | "leaving"
+  | "silent_stop"
+  | "master_drop_latched"
+  | "test_mode"
+  | "game"
+  | "patch_active";
+
+/** `status.light_path` (mirrors src-tauri/src/lightpath.rs `LightPath`),
+ *  sampled at 10 Hz by the engine. */
+export interface LightPath {
+  /** sACN is going out: output on and no hold (the engine's own predicate). */
+  sending: boolean;
+  holds: {
+    /** Taking over from an older instance; must not send until it stops. */
+    startup: boolean;
+    /** Following a leader over the network (Redundancy). */
+    follower: boolean;
+    /** A backup transmission yielded because our CID reappeared on the wire. */
+    split_brain: boolean;
+    /** The last window closed on a live show; dark until resumed. */
+    close_grace: boolean;
+    /** Handed over to a successor instance; this one never sends again. */
+    leaving: boolean;
+    /** Stopped without E1.31 termination because a peer carries the stream
+     *  on; cleared when this instance sends again. */
+    silent_stop: boolean;
+  };
+  /** The master the GPU multiplied by: slewed fader (or show crossfade) ×
+   *  DJ LINK master-drop × audio-follow. Unlike `status.master_brightness`. */
+  effective_master: number;
+  /** DJ LINK master-drop blackout latched (targets 0.015). */
+  master_drop_latched: boolean;
+  /** Audio-follow brightness multiplier (1 = not dimming; floor 0.18). */
+  audio_follow: number;
+  /** Output-on fade, 0..1 (wire only; the preview never fades). */
+  output_fade: number;
+  /** Layers reaching the frame (enabled, visible, not walked off). Not
+   *  meaningful while a patch is on air (`status.patch_active`). */
+  layers_live: number;
+  /** The layer walk is moving layers in and out of the mix. */
+  walk_active: boolean;
+  /** Wire level of the last 100 ms (0 when not sending). */
+  level: WireLevel;
+  /** Seconds since each gate last changed; a gate unchanged since startup
+   *  is absent. */
+  since_secs: Partial<Record<LightGate, number>>;
+}
+
+/**
+ * One cause-journal entry (the Report recorder's timeline, last 30 s).
+ * System kinds (no `client`):
+ * - `gate` `{gate: LightGate, on}`: a gate flipped. Carries `client` when an
+ *   operator action explains it (output switch or Settings save, test mode,
+ *   game, patch activation); `sending` inherits `output_enabled`'s.
+ * - `show_advance` `{show, index, entry, transition_secs}`
+ * - `gpu_reset` `{error}`, `gpu_error` `{error}`, `gpu_ready` `{gpu}`
+ * - `sacn_error` `{error}` when an episode starts, `{error: null, recovered:
+ *   true}` after 5 s without one
+ * - `sacn_peer` `{change: "appeared" | "gone" | "started_winning" |
+ *   "started_merging" | "stopped_contending", standing: "wins" | "merges" |
+ *   "present", cid, name, ip, priority, our_priority, overlapping,
+ *   preview_only}`
+ * Operator kinds (with `client`): `master` `{brightness, speed, floor}`,
+ * `master_hue`, `layer` `{op, …}`, `config` `{…, output_enabled}`, `stack`
+ * `{op: "activate", id, name, layers, master_brightness}`, `take_ready`
+ * `{ready_id}`, `patch_activate` `{id}`, `video`, `test_pattern`,
+ * `game_command`. Play input and the kinds a `gate` entry supersedes
+ * (`sacn`, `test_mode`, `game_mode`) are left out.
+ */
+export interface LightJournalEntry {
+  ago_ms: number;
+  kind: string;
+  detail: Record<string, unknown>;
+  /** The device whose action it was; absent for system events. */
+  client?: string;
+}
+
+/** Reply to `light_report` (admin only). */
+export interface LightReport {
+  now: LightPath;
+  /** 10 Hz wire level, last 30 s, oldest first. */
+  history: { ago_ms: number; max: number; mean: number; sending: boolean }[];
+  /** Last 30 s, oldest first. */
+  journal: LightJournalEntry[];
 }
 
 /** Networked redundancy status (mirrors src-tauri PeerStatusInfo). */
@@ -1110,6 +1215,7 @@ export type ServerMsg =
   | { type: "state"; config: AppConfig; status: RuntimeStatus }
   | { type: "status"; status: RuntimeStatus }
   | { type: "beat"; source: number; bpm: number }
+  | { type: "light_report"; report: LightReport }
   | { type: "pro_dj_link_debug"; entry: ProDjLinkDebugEntry }
   | {
       type: "preview_meta";

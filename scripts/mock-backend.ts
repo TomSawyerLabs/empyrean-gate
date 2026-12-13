@@ -9,6 +9,24 @@
 // (`default_config_fixture_is_current`) that fails when the two drift apart.
 //
 //   bun scripts/mock-backend.ts [port]
+//
+// "Why are the lights dark?" scenarios: `status.light_path` and the reply to
+// `light_report` come from one of these, so the panel can be exercised
+// without a rig:
+//
+//   lit (default)    sending, master 1, wire level ~34 %
+//   output_off       sACN output turned off by "Layout test" 4 s ago; the
+//                    history shows the drop
+//   follower         following a leader (Redundancy); dark for all 30 s
+//   master_drop      DJ LINK master-drop blackout latched 2.1 s ago
+//   test_mode        test mode armed by "Layout test" 9 s ago
+//   sacn_overridden  sending, but "FOH Console" at priority 150 appeared
+//                    and started winning our universes 6.5 s ago
+//
+// Pick one for the whole process with `MOCK_DARK=<scenario>`, or per client
+// (parallel-safe, like `/mock/status`) with
+// `POST /mock/dark?client=<empyrean-client-id>` and `{"scenario": "<name>"}`.
+// The data is fixed (ages do not tick), so screenshots stay deterministic.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -121,6 +139,190 @@ const status = {
   version: "0.0.0-mock",
   update_state: "up to date",
 };
+
+// --- "Why are the lights dark?" (see the header) ---------------------------
+
+const DARK_SCENARIOS = ["lit", "output_off", "follower", "master_drop", "test_mode", "sacn_overridden"] as const;
+type DarkScenario = (typeof DARK_SCENARIOS)[number];
+
+function darkScenarioNamed(name: string): DarkScenario {
+  if ((DARK_SCENARIOS as readonly string[]).includes(name)) return name as DarkScenario;
+  throw new Error(`unknown dark scenario "${name}"; one of ${DARK_SCENARIOS.join(", ")}`);
+}
+
+const defaultDark = darkScenarioNamed(process.env.MOCK_DARK || "lit");
+/// Per-client scenario from `POST /mock/dark`, keyed like `overrides`.
+const darkOverrides = new Map<string, DarkScenario>();
+
+const LIT_LEVEL = { max: 0.92, mean: 0.34 };
+const LAUNCHED_SECS = 812.4; // the startup hold released at launch
+
+const RIVAL = {
+  cid: "1b2f4c6e-0000-4000-8000-00000000beef",
+  source_name: "FOH Console",
+  from_ip: "10.255.0.31",
+  universes: [1, 2, 3, 4],
+  announced: [1, 2, 3, 4, 5, 6],
+  overlapping: [1, 2, 3, 4],
+  priority: 150,
+  our_priority: 100,
+  packets_per_sec: 1320,
+  preview_only: false,
+  wins: true,
+  ties: false,
+};
+
+function lightPath(scenario: DarkScenario) {
+  const lit = {
+    sending: true,
+    holds: { startup: false, follower: false, split_brain: false, close_grace: false, leaving: false, silent_stop: false },
+    effective_master: 1,
+    master_drop_latched: false,
+    audio_follow: 1,
+    output_fade: 1,
+    layers_live: 3,
+    walk_active: false,
+    level: LIT_LEVEL,
+    since_secs: { startup: LAUNCHED_SECS, sending: LAUNCHED_SECS } as Record<string, number>,
+  };
+  switch (scenario) {
+    case "lit":
+    case "sacn_overridden":
+      return lit;
+    case "output_off":
+      return {
+        ...lit,
+        sending: false,
+        output_fade: 0,
+        level: { max: 0, mean: 0 },
+        since_secs: { ...lit.since_secs, sending: 4, output_enabled: 4 },
+      };
+    case "follower":
+      return {
+        ...lit,
+        sending: false,
+        holds: { ...lit.holds, follower: true },
+        output_fade: 0,
+        level: { max: 0, mean: 0 },
+        since_secs: { startup: LAUNCHED_SECS, follower: 95.2, sending: 95.2 },
+      };
+    case "master_drop":
+      return {
+        ...lit,
+        effective_master: 0.015,
+        master_drop_latched: true,
+        level: { max: 0.014, mean: 0.005 },
+        since_secs: { ...lit.since_secs, master_drop_latched: 2.1 },
+      };
+    case "test_mode":
+      return {
+        ...lit,
+        level: { max: 0.25, mean: 0.25 },
+        since_secs: { ...lit.since_secs, test_mode: 9 },
+      };
+  }
+}
+
+/// The status fields a scenario touches besides `light_path`, so the rest of
+/// the app agrees with it.
+function darkStatus(scenario: DarkScenario): Record<string, unknown> {
+  const light_path = lightPath(scenario);
+  return {
+    light_path,
+    ...(!light_path.sending && {
+      sacn_pps: 0,
+      pps_history: status.pps_history.map((pps, i, all) =>
+        scenario === "follower" || i >= all.length - 4 ? 0 : pps,
+      ),
+    }),
+    ...(scenario === "output_off" && { sacn_enabled: false }),
+    ...(scenario === "follower" && {
+      peer: {
+        role: "follower",
+        connected: true,
+        armed: true,
+        transmitting: false,
+        peer_name: "show-machine",
+        peer_version: status.version,
+        last_seen_ms: 180,
+        split_brain: false,
+        detail: "",
+      },
+    }),
+    ...(scenario === "test_mode" && {
+      test: { ...status.test, active: true, summary: "Solid · 25 %", expires_secs: 291 },
+    }),
+    ...(scenario === "sacn_overridden" && { sacn_priority: 100, sacn_peers: [RIVAL] }),
+  };
+}
+
+function lightReport(scenario: DarkScenario) {
+  // How long ago the wire went dark (or dim), for the 10 Hz history.
+  const changedAgoMs: Record<DarkScenario, number> = {
+    lit: 0,
+    output_off: 4000,
+    follower: 30000,
+    master_drop: 2100,
+    test_mode: 9000,
+    sacn_overridden: 0,
+  };
+  const history = Array.from({ length: 300 }, (_, i) => {
+    const ago_ms = (299 - i) * 100;
+    const lit = {
+      ago_ms,
+      max: LIT_LEVEL.max,
+      mean: +(LIT_LEVEL.mean + 0.06 * Math.sin(i / 7)).toFixed(3),
+      sending: true,
+    };
+    if (ago_ms >= changedAgoMs[scenario]) return lit;
+    if (scenario === "master_drop") return { ...lit, max: 0.014, mean: 0.005 };
+    if (scenario === "test_mode") return { ...lit, max: 0.25, mean: 0.25 };
+    return { ago_ms, max: 0, mean: 0, sending: false };
+  });
+  const gate = (ago_ms: number, gate: string, on: boolean, client?: string) => ({
+    ago_ms,
+    kind: "gate",
+    detail: { gate, on },
+    ...(client && { client }),
+  });
+  const before = [
+    {
+      ago_ms: 21800,
+      kind: "stack",
+      detail: { op: "activate", id: "stack-warm", name: "Warm wash", layers: 3, master_brightness: 1 },
+      client: "Layout test",
+    },
+    { ago_ms: 12400, kind: "master", detail: { brightness: 1, speed: 1, floor: 0 }, client: "Dusty Playa" },
+  ];
+  const journal = {
+    lit: before,
+    output_off: [...before, gate(4000, "output_enabled", false, "Layout test"), gate(4000, "sending", false, "Layout test")],
+    follower: [],
+    master_drop: [...before, gate(2100, "master_drop_latched", true)],
+    test_mode: [...before, gate(9000, "test_mode", true, "Layout test")],
+    sacn_overridden: [
+      ...before,
+      {
+        ago_ms: 6500,
+        kind: "sacn_peer",
+        detail: {
+          change: "appeared",
+          standing: "wins",
+          cid: RIVAL.cid,
+          name: RIVAL.source_name,
+          ip: RIVAL.from_ip,
+          priority: RIVAL.priority,
+          our_priority: RIVAL.our_priority,
+          overlapping: RIVAL.overlapping.length,
+          preview_only: false,
+        },
+      },
+    ],
+  }[scenario];
+  return { now: lightPath(scenario), history, journal };
+}
+
+Object.assign(status, darkStatus(defaultDark));
 
 function previewFrame(t: number, magic = PREVIEW_MAGIC): Uint8Array {
   const packet = new Uint8Array(12 + SPOKES * PIXELS * 3);
@@ -619,6 +821,21 @@ const server = Bun.serve({
         return Response.json({ ok: true });
       });
     }
+    // "Why are the lights dark?" per client: `{"scenario": "output_off"}`.
+    if (url.pathname === "/mock/dark" && req.method === "POST") {
+      const client = url.searchParams.get("client") ?? "";
+      return req.json().then((body) => {
+        let scenario: DarkScenario;
+        try {
+          scenario = darkScenarioNamed(String((body as { scenario?: unknown }).scenario));
+        } catch (error) {
+          return Response.json({ error: (error as Error).message }, { status: 400 });
+        }
+        darkOverrides.set(client, scenario);
+        overrides.set(client, { ...(overrides.get(client) ?? {}), ...darkStatus(scenario) });
+        return Response.json({ ok: true });
+      });
+    }
     if (url.pathname === "/mock/config" && req.method === "POST") {
       const client = url.searchParams.get("client") ?? "";
       return req.json().then((patch) => {
@@ -718,6 +935,11 @@ const server = Bun.serve({
           const patch = overrides.get(clients.get(ws) ?? "") ?? {};
           const configPatch = configOverrides.get(clients.get(ws) ?? "") ?? {};
           ws.send(JSON.stringify({ type: "state", config: { ...config, ...configPatch }, status: { ...status, ...patch } }));
+          break;
+        }
+        case "light_report": {
+          const scenario = darkOverrides.get(clients.get(ws) ?? "") ?? defaultDark;
+          ws.send(JSON.stringify({ type: "light_report", report: lightReport(scenario) }));
           break;
         }
         case "subscribe_preview": {

@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { GateClient } from "./ws";
-import type { AppConfig, ProDjLinkDebugEntry, RuntimeStatus, ServerMsg } from "./types";
+import type { AppConfig, LightReport, ProDjLinkDebugEntry, RuntimeStatus, ServerMsg } from "./types";
 import {
   fetchBrcEventDots,
   type BrcEventDiagnostic,
@@ -56,6 +56,9 @@ interface Gate {
   brcEventLog: BrcEventLogEntry[];
   refreshBrcEvents: () => Promise<void>;
   clearBrcEventLog: () => void;
+  /** "Why are the lights dark?": light path now, 30 s of wire level and the
+   *  cause journal. Rejects at once without an admin connection. */
+  requestLightReport: () => Promise<LightReport>;
 }
 
 const GateContext = createContext<Gate | null>(null);
@@ -160,6 +163,14 @@ export function GateProvider({ children }: { children: ReactNode }) {
     };
   }, [client]);
 
+  const requestLightReport = useCallback(
+    () =>
+      admin
+        ? client.requestLightReport()
+        : Promise.reject(new Error("The light report needs an admin connection.")),
+    [admin, client],
+  );
+
   const value: Gate = {
     client,
     config,
@@ -181,6 +192,7 @@ export function GateProvider({ children }: { children: ReactNode }) {
     brcEventLog,
     refreshBrcEvents,
     clearBrcEventLog: () => setBrcEventLog([]),
+    requestLightReport,
   };
   return <GateContext.Provider value={value}>{children}</GateContext.Provider>;
 }

@@ -711,6 +711,10 @@ Useful during pattern development:
   Chrome's own WGSL compiler (see that package's README). CI runs it on every push.
 - `bun run mock-backend` — serve the built UI with a deterministic fake backend
   (no GPU, no audio device) at http://127.0.0.1:9531. Handy for UI work.
+  `MOCK_DARK=<scenario>` picks what "Why are the lights dark?" reports (`lit`,
+  `output_off`, `follower`, `master_drop`, `test_mode`, `sacn_overridden`); a test
+  sets one per client with `POST /mock/dark?client=<id>` and `{"scenario": …}`
+  (details at the top of `scripts/mock-backend.ts`).
 - `bun run screenshots` — regenerate the screenshots in `docs/` from that same
   mock backend, so they never depend on this machine's config or GPU.
 
