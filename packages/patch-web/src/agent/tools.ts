@@ -63,7 +63,8 @@ const OPS = {
     "connect { from, to } (replaces what was wired into `to`); " +
     "disconnect { to, from? }; " +
     "set_info { name?, description? } (the patch's own); " +
-    "expose { node, param, label? } / unexpose { node, param }.",
+    "expose { node, param, label?, drift? } (drift 0..1: how far a number knob wanders on its own while " +
+    "nobody plays it) / unexpose { node, param }.",
   items: {
     type: "object",
     required: ["op"],
@@ -83,6 +84,7 @@ const OPS = {
       to: PORT,
       param: { type: "string" },
       label: { type: "string" },
+      drift: { type: "number", minimum: 0, maximum: 1 },
     },
   },
 };

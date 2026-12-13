@@ -208,6 +208,11 @@ offer the same tools with the same names, schemas and descriptions.
 
 - The Messages API takes images but no audio (2026-12-13), hence local STT.
 - The repo is public, so a compiled-in key would ship in every release.
+- Drift lives in the patch crate, so the playground (`Sim`, on by default,
+  `setDrift` in wasm) and the gate run the same walk. The engine's layer
+  walk keeps its own copy until the flag day removes the stack.
+- Drift on a Sub-patch's inner exposed knobs is not carried by flattening;
+  expose the Sub-patch node's knob with a drift in the outer patch instead.
 - Selects are baked into the shader as constants, so drift applies to
   Number knobs only; a Select change is a rebuild.
 - Random already has Walk and Smooth modes (Brownian with pull-back,
@@ -219,6 +224,12 @@ offer the same tools with the same names, schemas and descriptions.
 ## Progress
 
 - [x] 2026-12-13: plan written; `one-look-model.md` marked superseded.
+- [x] 2026-12-13: step 1a, drift on exposed knobs: `ExposedParam::drift`,
+      `ParamDef::rounded`, `crates/empyrean-patch/src/drift.rs`, runtime +
+      engine wiring (the crew's walk switch/speed/depth), editor chips, the
+      agent `expose` op and guide, README. Crate, backend (443) and editor
+      (231) tests pass.
+- [ ] step 1b, the `autopilot` node.
 
 ## Open questions
 

@@ -612,6 +612,17 @@ impl PatchSim {
         self.sim.master_speed = speed;
     }
 
+    /// Autopilot for drifting knobs: on/off, depth (how far, 1 = as set)
+    /// and speed (how fast, 1 = the gate's default pace).
+    #[wasm_bindgen(js_name = setDrift)]
+    pub fn set_drift(&mut self, enabled: bool, depth: f32, speed: f32) {
+        self.sim.drift = empyrean_patch::drift::DriftInputs {
+            enabled,
+            depth,
+            tau: empyrean_patch::drift::DEFAULT_TAU / speed.clamp(0.05, 20.0),
+        };
+    }
+
     /// Master hue pull (target in turns, amount 0..1, looseness 0..1).
     #[wasm_bindgen(js_name = setHuePull)]
     pub fn set_hue_pull(&mut self, target: f32, amount: f32, loose: f32) {

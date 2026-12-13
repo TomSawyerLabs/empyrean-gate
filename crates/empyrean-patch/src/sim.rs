@@ -107,6 +107,9 @@ pub struct Sim {
     pub hue_target: f32,
     pub hue_amount: f32,
     pub hue_loose: f32,
+    /// Autopilot: whether, how far and how fast drifting knobs wander. On
+    /// by default, as on the gate.
+    pub drift: crate::drift::DriftInputs,
     /// Dimensions of the frame the host uploads to the VIDEO buffer; zero
     /// width or height means no video.
     pub video_width: u32,
@@ -152,6 +155,7 @@ impl Sim {
             hue_target: 0.0,
             hue_amount: 0.0,
             hue_loose: 0.0,
+            drift: crate::drift::DriftInputs { enabled: true, ..Default::default() },
             video_width: 0,
             video_height: 0,
             image_mask: 0,
@@ -403,6 +407,7 @@ impl Sim {
             effect_seq: self.effect_seq,
             dj_link: self.dj_link,
             touch: &touch,
+            drift: self.drift,
         });
         self.slab.clear();
         self.slab.extend_from_slice(slab);

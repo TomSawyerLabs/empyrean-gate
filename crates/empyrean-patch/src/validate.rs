@@ -75,6 +75,13 @@ pub enum PatchError {
         node: String,
         param: String,
     },
+    /// A drift that is out of 0..1 or on something that cannot drift (a
+    /// Select, which is built into the shader).
+    ExposedDrift {
+        node: String,
+        param: String,
+        detail: &'static str,
+    },
     TooManyImages {
         count: usize,
     },
@@ -153,6 +160,9 @@ impl fmt::Display for PatchError {
             Self::Cycle { nodes } => write!(f, "dependency cycle through: {}", nodes.join(", ")),
             Self::ExposedUnknown { node, param } => {
                 write!(f, "exposed param \"{param}\" not found on node \"{node}\"")
+            }
+            Self::ExposedDrift { node, param, detail } => {
+                write!(f, "exposed param \"{param}\" of node \"{node}\": {detail}")
             }
         }
     }
@@ -337,6 +347,21 @@ pub fn validate(doc: &PatchDoc) -> Result<Validated, Vec<PatchError>> {
                 node: x.node.clone(),
                 param: x.param.clone(),
             });
+        } else if x.drift != 0.0 {
+            let detail = if !(0.0..=1.0).contains(&x.drift) {
+                Some("drift must be between 0 and 1")
+            } else if index.get(x.node.as_str()).is_some_and(|&i| doc.nodes[i].knob(&x.param).is_none()) {
+                Some("only a number knob can drift (a Select is built into the shader)")
+            } else {
+                None
+            };
+            if let Some(detail) = detail {
+                errors.push(PatchError::ExposedDrift {
+                    node: x.node.clone(),
+                    param: x.param.clone(),
+                    detail,
+                });
+            }
         }
     }
 
@@ -606,7 +631,7 @@ mod tests {
             vec![node("a", "noise_field"), node("lfo", "lfo"), mix],
             vec![edge("a", "out", "mix", "over2"), edge("lfo", "out", "mix", "opacity2")],
         );
-        d.exposed.push(ExposedParam { node: "mix".into(), param: "mode2".into(), label: String::new() });
+        d.exposed.push(ExposedParam { node: "mix".into(), param: "mode2".into(), label: String::new(), drift: 0.0 });
         assert!(validate(&d).is_ok(), "{:?}", validate(&d).err());
         // Past the last layer, and a layer's Select, are not inputs.
         d.edges.push(edge("a", "out", "mix", "over3"));
@@ -681,6 +706,7 @@ mod tests {
             node: "a".into(),
             param: "missing".into(),
             label: String::new(),
+            drift: 0.0,
         });
         let errs = validate(&d).unwrap_err();
         let has = |f: fn(&PatchError) -> bool| errs.iter().any(f);
@@ -870,5 +896,28 @@ mod tests {
             vec![edge("s", "out", "t", "in"), edge("t", "out", "o", "in")],
         );
         assert!(matches!(validate(&d).unwrap_err()[..], [PatchError::LedSampled { .. }]));
+    }
+    #[test]
+    fn drift_is_for_number_knobs_in_range() {
+        let doc = |param: &str, drift: f32| -> PatchDoc {
+            serde_json::from_value(serde_json::json!({
+                "nodes": [
+                    { "id": "mix", "kind": "blend" },
+                    { "id": "o", "kind": "output" },
+                ],
+                "edges": [{ "from": { "node": "mix", "port": "out" }, "to": { "node": "o", "port": "in" } }],
+                "exposed": [{ "node": "mix", "param": param, "label": "", "drift": drift }],
+            }))
+            .unwrap()
+        };
+        let drift_err = |d: &PatchDoc| {
+            validate(d)
+                .err()
+                .is_some_and(|e| e.iter().any(|e| matches!(e, PatchError::ExposedDrift { .. })))
+        };
+        assert!(!drift_err(&doc("opacity", 0.5)));
+        assert!(drift_err(&doc("opacity", 1.5)));
+        assert!(drift_err(&doc("mode", 0.5)), "a Select cannot drift");
+        assert!(!drift_err(&doc("mode", 0.0)), "a Select can still be exposed");
     }
 }

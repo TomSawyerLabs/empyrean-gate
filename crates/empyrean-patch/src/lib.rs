@@ -14,6 +14,7 @@ pub mod audio;
 pub mod code;
 pub mod codegen;
 pub mod convert;
+pub mod drift;
 pub mod effects;
 pub mod eval;
 pub mod flatten;
@@ -588,6 +589,18 @@ pub struct ExposedParam {
     /// What the Control tab and a Sub-patch port call it; empty falls back
     /// to "{node}.{param}".
     pub label: String,
+    /// How far the knob wanders on its own while nobody plays it, 0..1
+    /// (0, the default: it stays where it is set). The gate's autopilot
+    /// walks it slowly around its set value, never cancelling a rate or
+    /// flipping its sign, and steps a whole-number param from one value to
+    /// the next; the crew's walk speed and depth scale every drift at once.
+    /// Number knobs only: a Select is built into the shader.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub drift: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// The JSON Schema (draft 2020-12) of a patch document ([`PatchDoc`] and
@@ -628,6 +641,7 @@ impl Default for ExposedParam {
             node: String::new(),
             param: String::new(),
             label: String::new(),
+            drift: 0.0,
         }
     }
 }

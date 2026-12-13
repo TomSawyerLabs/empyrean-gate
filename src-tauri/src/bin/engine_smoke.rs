@@ -441,6 +441,7 @@ fn run_patch_demo(engine: &mut Engine, options: &Options) -> Result<()> {
             effect_seq: 0,
             dj_link: patch::eval::DjLinkInputs::default(),
             touch: &empyrean_patch::touch::NO_TOUCH,
+            drift: Default::default(),
         });
         inputs.patch_params = Some(slab.to_vec());
         if let Some(rgb) = engine

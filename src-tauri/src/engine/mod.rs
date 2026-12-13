@@ -1157,6 +1157,15 @@ fn walk_step(walk: &mut LayerWalk, rng: &mut WalkRng, dt: f32, tau: f32) {
     }
 }
 
+/// A seed for a patch's drift that differs from run to run and from one
+/// activation to the next.
+fn fresh_seed() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    nanos ^ (u64::from(std::process::id()) << 32)
+}
+
 /// `"HH:MM"` local wall-clock time, or `None` if it doesn't parse — a typo in the
 /// config disables the reset rather than firing it at midnight.
 fn parse_hhmm(s: &str) -> Option<chrono::NaiveTime> {
@@ -2521,6 +2530,10 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     // runtime inherits them. So does a fork replacing it.
                     if (retain_last_good || forked_from_live) && let Some(old) = patch_rt.as_ref() {
                         rt.adopt_state(old);
+                    } else {
+                        // A patch put on air anew wanders a new way, so an
+                        // idle show coming back to it does not repeat itself.
+                        rt.reseed_drift(fresh_seed());
                     }
                     patch_rt = Some(rt);
                     live_patch_id = Some(id);
@@ -3751,6 +3764,13 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             touches.expire(touch_clock);
             touches.view(touch_clock, state.rotation.lock().angle)
         };
+        // The crew's autopilot drives the drifting knobs of a patch the way
+        // it drives the layer walk (crossfade-effective, like the masters).
+        let patch_drift = crate::patch::eval::DriftInputs {
+            enabled: render_walk_enabled,
+            depth: render_walk_depth,
+            tau: crate::patch::drift::DEFAULT_TAU / render_walk_speed.clamp(0.05, 20.0),
+        };
         let patch_params = patch_rt.as_mut().map(|rt| {
             for (node, param, value) in state.patch_params.lock().drain(..) {
                 rt.set_param(&node, &param, value);
@@ -3778,6 +3798,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     effect_seq: state.effect_seq.load(Ordering::Relaxed),
                     dj_link,
                     touch: &touch_view,
+                    drift: patch_drift,
                 })
                 .to_vec();
             for (effect, source) in rt.take_emitted_effects() {
@@ -4105,6 +4126,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                                 effect_seq: state.effect_seq.load(Ordering::Relaxed),
                                 dj_link,
                                 touch: &empyrean_patch::touch::NO_TOUCH,
+                                drift: patch_drift,
                             })
                             .to_vec()
                     });

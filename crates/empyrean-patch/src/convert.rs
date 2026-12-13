@@ -712,7 +712,7 @@ mod tests {
         let mut doc = PatchDoc {
             nodes: vec![node("lfo", "lfo", &[]), node("c", "clamp", &[("max", 0.5)]), node("sol", "solid", &[]), node("o", "output", &[])],
             edges: vec![edge("lfo", "out", "c", "min"), edge("c", "out", "sol", "brightness"), edge("sol", "out", "o", "in")],
-            exposed: vec![crate::ExposedParam { node: "c".into(), param: "max".into(), label: "Max".into() }],
+            exposed: vec![crate::ExposedParam { node: "c".into(), param: "max".into(), label: "Max".into(), ..Default::default() }],
             ..Default::default()
         };
         convert(&mut doc, "c").unwrap();
@@ -753,6 +753,7 @@ mod tests {
             effect_seq: 0,
             dj_link: DjLinkInputs::default(),
             touch,
+            drift: Default::default(),
         }
     }
 

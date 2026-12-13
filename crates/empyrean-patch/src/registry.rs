@@ -54,6 +54,12 @@ impl ParamDef {
         self.when = Some(When { param, values });
         self
     }
+
+    /// The same param, used by its node as a whole number.
+    pub const fn rounded(mut self) -> Self {
+        self.rounded = true;
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -81,6 +87,10 @@ pub struct ParamDef {
     pub description: &'static str,
     /// Only in some modes of its kind (see [`When`]); `None`: always.
     pub when: Option<When>,
+    /// The node uses the value as a whole number (arms, segments,
+    /// harmonics, a seed): drift steps it from one whole number to the next
+    /// instead of dithering across a boundary.
+    pub rounded: bool,
 }
 
 /// Palette groups. Serialized as the snake-ish ids in [`palette_json`].
@@ -470,6 +480,7 @@ pub fn palette_json() -> serde_json::Value {
                             "max": p.max,
                             "default": p.default,
                             "integrate": p.integrate,
+                            "rounded": p.rounded,
                             "kind": match p.kind {
                                 ParamKind::Number => json!("number"),
                                 ParamKind::Select(options) => json!({ "select": options }),
@@ -543,6 +554,7 @@ const fn num(
         integrate: false,
         description,
         when: None,
+        rounded: false,
     }
 }
 
@@ -565,6 +577,7 @@ const fn rate(
         integrate: true,
         description,
         when: None,
+        rounded: false,
     }
 }
 
@@ -584,6 +597,7 @@ const fn sel(
         integrate: false,
         description,
         when: None,
+        rounded: false,
     }
 }
 
@@ -1722,7 +1736,7 @@ pub const TYPES: &[NodeType] = &[
                 8.0,
                 3.0,
                 "Layers of noise summed, each faster than the last (1 = one smooth wave).",
-            )
+            ).rounded()
             .when("mode", &[3]),
             num(
                 "roughness",
@@ -1784,7 +1798,7 @@ pub const TYPES: &[NodeType] = &[
             64.0,
             8.0,
             "Count at which it wraps back to 0 (rounded); 0 counts forever.",
-        )],
+        ).rounded()],
     },
     NodeType {
         id: "toggle",
@@ -1862,7 +1876,7 @@ pub const TYPES: &[NodeType] = &[
                 16.0,
                 0.0,
                 "Extra repeats after the first delayed copy (rounded).",
-            ),
+            ).rounded(),
         ],
     },
     NodeType {
@@ -1918,7 +1932,7 @@ pub const TYPES: &[NodeType] = &[
                 8.0,
                 4.0,
                 "How many of the eight values to cycle through (rounded).",
-            ),
+            ).rounded(),
             num("v1", "Step 1", -8.0, 8.0, 0.0, "Value at step 1."),
             num("v2", "Step 2", -8.0, 8.0, 0.25, "Value at step 2."),
             num("v3", "Step 3", -8.0, 8.0, 0.5, "Value at step 3."),
@@ -2021,7 +2035,7 @@ pub const TYPES: &[NodeType] = &[
                 8.0,
                 3.0,
                 "Harmonics summed (1 = a pure sine; more = peakier, more complex rings).",
-            ),
+            ).rounded(),
             num(
                 "scale",
                 "Scale",
@@ -2054,7 +2068,7 @@ pub const TYPES: &[NodeType] = &[
         inputs: &[],
         outputs: COLOR_OUT,
         params: &[
-            num("arms", "Arms", 1.0, 12.0, 3.0, "Number of arms (rounded)."),
+            num("arms", "Arms", 1.0, 12.0, 3.0, "Number of arms (rounded).").rounded(),
             num(
                 "twist",
                 "Twist",
@@ -2149,7 +2163,7 @@ pub const TYPES: &[NodeType] = &[
                 8.0,
                 4.0,
                 "Layers of noise summed, each finer than the last (1 = plain, smooth Perlin).",
-            ),
+            ).rounded(),
             num(
                 "roughness",
                 "Roughness",
@@ -2195,7 +2209,7 @@ pub const TYPES: &[NodeType] = &[
                 100.0,
                 0.0,
                 "Picks a different stretch of noise, so two Perlin nodes need not match.",
-            ),
+            ).rounded(),
         ],
     },
     NodeType {
@@ -2232,7 +2246,7 @@ pub const TYPES: &[NodeType] = &[
                 100.0,
                 0.0,
                 "Picks a different pattern, so two of these need not match.",
-            ),
+            ).rounded(),
         ],
     },
     NodeType {
@@ -2458,7 +2472,7 @@ pub const TYPES: &[NodeType] = &[
                 4.0,
                 1.0,
                 "Times the hue wheel repeats around the ring (rounded); 0: no wheel, only the bands Hue range makes toward the rim.",
-            ),
+            ).rounded(),
             rate(
                 "speed",
                 "Speed",
@@ -2503,7 +2517,7 @@ pub const TYPES: &[NodeType] = &[
                 16.0,
                 8.0,
                 "Number of slices (rounded).",
-            ),
+            ).rounded(),
             num(
                 "softness",
                 "Edge softness",
@@ -3068,7 +3082,7 @@ pub const TYPES: &[NodeType] = &[
                 10.0,
                 0.0,
                 "Kaleidoscope segments (rounded): 2 or more folds the disc into that many mirrored wedges; 0 or 1 is off.",
-            ),
+            ).rounded(),
             sel(
                 "mirror",
                 "Mirror",
@@ -3515,7 +3529,7 @@ pub const TYPES: &[NodeType] = &[
                 10.0,
                 0.0,
                 "Kaleidoscope segments (rounded): 2 or more folds the picture into that many mirrored wedges; 0 or 1 is off.",
-            ),
+            ).rounded(),
             num(
                 "saturation",
                 "Saturation",

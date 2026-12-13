@@ -61,6 +61,9 @@ export interface PatchParamDef {
   description?: string;
   /** Only in some modes of its kind; absent: always. */
   when?: PatchWhen;
+  /** The node uses the value as a whole number, so drift steps it.
+   * Optional: older gates send none. */
+  rounded?: boolean;
 }
 
 /** A palette group's id (crate `registry::Group::id`). */
@@ -179,6 +182,9 @@ export interface PatchExposedParam {
   node: string;
   param: string;
   label: string;
+  /** How far the knob wanders on its own, 0..1; absent: it stays put
+   * (crate `ExposedParam::drift`). Number knobs only. */
+  drift?: number;
 }
 
 export interface PatchDoc {

@@ -472,7 +472,16 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   quantize (spiral arm count, wedge count, direction flips) step deliberately
   rather than dithering across the boundary, and parameters that set a *rate* are
   integrated rather than multiplied into the elapsed phase, so a drifting speed
-  stays a speed instead of jumping the pattern.
+  stays a speed instead of jumping the pattern. Patches get the same through
+  **drift**: an exposed number knob can be set to drift (Off, Low, Medium or
+  High under its expose toggle; `drift` 0..1 in the file, and the agent tools'
+  `expose` op), and the autopilot then walks it around its set value. A rate
+  is scaled rather than offset, so it never stalls or reverses; a whole-number
+  param (arms, segments, harmonics, a seed) steps one value at a time after a
+  two-second dwell; a play on the knob moves the centre of the walk. The same
+  walk switch, speed and depth drive layers and patches, a patch put on air
+  anew gets a fresh walk, and an edit to the patch on air carries the walk
+  over. Selects are built into the shader, so they don't drift.
 - **Runs for days**: layer phase accumulates in f64 and is wrapped, split or
   reset before it reaches the resolution limit of the f32 the GPU is handed —
   motion stays smooth on an installation nobody restarts. The one cure that

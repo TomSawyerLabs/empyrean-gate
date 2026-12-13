@@ -217,6 +217,7 @@ mod tests {
             effect_seq: 0,
             dj_link: DjLinkInputs { active: 1.0, ..Default::default() },
             touch: &crate::touch::NO_TOUCH,
+            drift: Default::default(),
         };
         let connected_silent = runtime.eval(&inputs).to_vec();
         assert!(

@@ -10,6 +10,8 @@ use super::registry::{self, ParamKind};
 use super::script;
 use super::{NodeInst, PatchDoc, Shape};
 use crate::abi::{AudioUniform, MAX_AUDIO_SOURCES};
+use crate::drift::DriftKnob;
+pub use crate::drift::DriftInputs;
 use crate::effects::{EffectCfg, EffectKind};
 use crate::touch::{FingerState, TouchView};
 use std::collections::HashMap;
@@ -49,6 +51,9 @@ pub struct EvalInputs<'a> {
     pub dj_link: DjLinkInputs,
     /// Raw touches this frame (composition frame), for the Touch node.
     pub touch: &'a TouchView,
+    /// The crew's autopilot: whether, how far and how fast exposed knobs
+    /// with a `drift` wander (see `drift`).
+    pub drift: DriftInputs,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -181,6 +186,10 @@ pub struct Runtime {
     /// validated document always compiles; a body that somehow does not
     /// simply outputs zeros.
     scripts: Vec<Option<script::Script>>,
+    /// Exposed knobs with a drift, and per node the ones on it (empty for
+    /// almost every node, so `param` stays a cheap lookup).
+    drift: Vec<DriftKnob>,
+    drift_index: Vec<Vec<usize>>,
 }
 
 impl Runtime {
@@ -200,6 +209,26 @@ impl Runtime {
                     .and_then(|def| script::compile(def).ok())
             })
             .collect();
+        let mut drift = Vec::new();
+        let mut drift_index = vec![Vec::new(); n];
+        for x in doc.exposed.iter().filter(|x| x.drift > 0.0) {
+            let Some(i) = doc.nodes.iter().position(|n| n.id == x.node) else { continue };
+            let inst = &doc.nodes[i];
+            // Number knobs only (validation refuses drift on a Select).
+            let Some(knob) = inst.knob(&x.param) else { continue };
+            let rounded = inst.param_def(&x.param).is_some_and(|d| d.rounded);
+            drift_index[i].push(drift.len());
+            drift.push(DriftKnob::new(
+                i,
+                &inst.id,
+                &x.param,
+                x.drift,
+                (knob.min, knob.max),
+                knob.integrate,
+                rounded,
+                0,
+            ));
+        }
         Self {
             doc,
             prog,
@@ -211,6 +240,18 @@ impl Runtime {
             event_counts: vec![HashMap::new(); n],
             emitted_effects: Vec::new(),
             scripts,
+            drift,
+            drift_index,
+        }
+    }
+
+    /// Give every drifting knob a fresh walk, so the same patch put on air
+    /// again does not wander the way it did last time. A runtime starts
+    /// from a seed of 0: the same document drifts the same way, which is
+    /// what a capture or a test wants.
+    pub fn reseed_drift(&mut self, seed: u64) {
+        for d in &mut self.drift {
+            d.reseed(seed);
         }
     }
 
@@ -239,6 +280,15 @@ impl Runtime {
                 self.state[i] = old.state[j].clone();
                 self.outputs[i] = old.outputs[j].clone();
                 self.event_counts[i] = old.event_counts[j].clone();
+            }
+        }
+        for d in &mut self.drift {
+            if let Some(o) = old
+                .drift
+                .iter()
+                .find(|o| o.node_id == d.node_id && o.param == d.param)
+            {
+                d.adopt(o);
             }
         }
         for (k, slot) in self.prog.slots.iter().enumerate() {
@@ -313,6 +363,17 @@ impl Runtime {
     }
 
     fn param(&self, node: usize, param: &str) -> f32 {
+        for &k in &self.drift_index[node] {
+            let d = &self.drift[k];
+            if d.param == param && d.value.is_finite() {
+                return d.value;
+            }
+        }
+        self.set_value(node, param)
+    }
+
+    /// A knob's value as set (in the document), drift aside.
+    fn set_value(&self, node: usize, param: &str) -> f32 {
         let inst = &self.doc.nodes[node];
         if !has_param(inst, param) {
             return 0.0;
@@ -347,6 +408,11 @@ impl Runtime {
         self.emitted_effects.clear();
         let dt = finite_or(inp.dt, 0.0).clamp(0.0, 0.5);
         let ms = finite_or(inp.master_speed, 0.0).max(0.0);
+
+        for k in 0..self.drift.len() {
+            let base = self.set_value(self.drift[k].node, &self.drift[k].param);
+            self.drift[k].step(base, &inp.drift, dt);
+        }
 
         for i in 0..self.prog.cpu_order.len() {
             let node = self.prog.cpu_order[i];
@@ -1165,6 +1231,7 @@ mod tests {
             effect_seq: 0,
             dj_link: DjLinkInputs::default(),
             touch: &crate::touch::NO_TOUCH,
+            drift: Default::default(),
         }
     }
 
@@ -1808,6 +1875,78 @@ mod tests {
 
     fn runtime(doc: PatchDoc) -> Runtime {
         Runtime::new(compile(&doc).expect("compiles"))
+    }
+
+    fn drifting_slider(drift: f32) -> PatchDoc {
+        serde_json::from_value(serde_json::json!({
+            "nodes": [
+                { "id": "s", "kind": "slider", "params": { "value": 0.5 } },
+                { "id": "o", "kind": "output" },
+            ],
+            "edges": [],
+            "exposed": [{ "node": "s", "param": "value", "label": "Level", "drift": drift }],
+        }))
+        .unwrap()
+    }
+
+    fn drift_trace(rt: &mut Runtime, drift: DriftInputs, frames: usize) -> Vec<f32> {
+        let audio = [AudioUniform::default(); MAX_AUDIO_SOURCES];
+        (0..frames)
+            .map(|_| {
+                let mut inp = inputs(&audio);
+                inp.dt = 1.0 / 60.0;
+                inp.drift = drift;
+                rt.eval(&inp);
+                value(rt, "s", "out")
+            })
+            .collect()
+    }
+
+    const DRIFT_ON: DriftInputs = DriftInputs { enabled: true, depth: 1.0, tau: 5.0 };
+
+    /// An exposed knob with a drift wanders while the crew's autopilot is
+    /// on, sits at its set value while it is off, and never has its set
+    /// value written.
+    #[test]
+    fn an_exposed_knob_drifts_only_while_autopilot_is_on() {
+        let mut rt = runtime(drifting_slider(1.0));
+        let off = drift_trace(&mut rt, DriftInputs::default(), 120);
+        assert!(off.iter().all(|v| *v == 0.5));
+        let on = drift_trace(&mut rt, DRIFT_ON, 3000);
+        assert!(on.iter().any(|v| (*v - 0.5).abs() > 0.02), "it wanders");
+        assert!(on.iter().all(|v| (0.0..=1.0).contains(v)));
+        assert_eq!(rt.doc().nodes[0].param("value"), 0.5, "the set value is untouched");
+        let mut still = runtime(drifting_slider(0.0));
+        assert!(drift_trace(&mut still, DRIFT_ON, 600).iter().all(|v| *v == 0.5));
+    }
+
+    /// A play on the knob moves the centre of the walk.
+    #[test]
+    fn a_play_moves_what_the_drift_wanders_around() {
+        let mut rt = runtime(drifting_slider(0.3));
+        drift_trace(&mut rt, DRIFT_ON, 600);
+        rt.set_param("s", "value", 0.9);
+        let after = drift_trace(&mut rt, DRIFT_ON, 6000);
+        let mean = after.iter().sum::<f32>() / after.len() as f32;
+        assert!((mean - 0.9).abs() < 0.08, "{mean}");
+    }
+
+    /// An edit carries the walk over, so a rebuilt patch does not jump; a
+    /// reseed gives a different walk.
+    #[test]
+    fn drift_survives_an_edit_and_a_reseed_changes_it() {
+        let mut rt = runtime(drifting_slider(1.0));
+        drift_trace(&mut rt, DRIFT_ON, 900);
+        let before = value(&rt, "s", "out");
+        let mut rebuilt = runtime(drifting_slider(1.0));
+        rebuilt.adopt_state(&rt);
+        let next = drift_trace(&mut rebuilt, DRIFT_ON, 1)[0];
+        assert!((next - before).abs() < 0.02, "{before} -> {next}");
+
+        let a = drift_trace(&mut runtime(drifting_slider(1.0)), DRIFT_ON, 600);
+        let mut other = runtime(drifting_slider(1.0));
+        other.reseed_drift(42);
+        assert_ne!(drift_trace(&mut other, DRIFT_ON, 600), a);
     }
 
     #[test]

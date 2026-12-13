@@ -25,6 +25,14 @@ describe("applyOps", () => {
     expect(d).toEqual(doc());
   });
 
+  test("expose can make a knob drift, within 0..1", () => {
+    const next = applyOps(doc(), [{ op: "expose", node: "bow", param: "speed", label: "Speed", drift: 0.5 }]);
+    expect(next.exposed).toEqual([{ node: "bow", param: "speed", label: "Speed", drift: 0.5 }]);
+    const still = applyOps(next, [{ op: "expose", node: "bow", param: "speed", label: "Speed" }]);
+    expect(still.exposed).toEqual([{ node: "bow", param: "speed", label: "Speed" }]);
+    expect(() => applyOps(doc(), [{ op: "expose", node: "bow", param: "speed", drift: 2 }])).toThrow("0..1");
+  });
+
   test("a Blend's layers: added with it, and fewer drops the top ones", () => {
     let next = applyOps(doc(), [
       { op: "add_node", kind: "blend", id: "mix", layers: 3, params: { opacity3: 0.5, opacity: 0.2 } },
