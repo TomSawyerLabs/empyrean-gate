@@ -86,17 +86,19 @@ replaces it.
 
 ## Plan / steps
 
-1. [ ] Plan (this file)
-2. [ ] `pixlite_api.rs`: `/ver`, `constantRead`, `configRead`, claims math, unit tests
+1. [x] Plan (this file)
+2. [x] `pixlite_api.rs`: `/ver`, `constantRead`, `configRead`, claims math, unit tests
        (JSON fixtures + a local HTTP server)
-3. [ ] Controller book + routing + cache + statuses, unit tests
-4. [ ] Resolver: DiscProt + reads + subnet sweep
-5. [ ] `SacnSender::configure` routes per universe; sync to every unicast IP; tests
-6. [ ] Status/protocol, scan reconciliation by claims
-7. [ ] UI: Diagnose "Where sACN goes", Settings hint, types, fixtures, layout test
-8. [ ] Fake PixLite serves the HTTP API; rewrite `scripts/addressing-test.ts`
-9. [ ] README, merge to master, release v0.20.0
+3. [x] Controller book + routing + cache + statuses, unit tests
+4. [x] Resolver: DiscProt + reads + subnet sweep
+5. [x] `SacnSender::configure` routes per universe; sync to every unicast IP; tests
+6. [x] Status/protocol, scan reconciliation by claims
+7. [x] UI: Diagnose "Where sACN goes", Settings hint, types, fixtures, layout test
+8. [x] Fake PixLite serves the HTTP API; rewrite `scripts/addressing-test.ts`
+9. [x] README, merge to master, release v0.20.0
 10. [ ] **Real E4-S Mk3 validation** — never met a real box yet.
+       Current. Has only met `scripts/fake-pixlite.ts` (e2e passed 2026-12-12). On the rig:
+       Diagnose → "Where sACN goes" should list all 16 boxes as read, with every spoke "auto".
 
 ## Findings / gotchas
 
