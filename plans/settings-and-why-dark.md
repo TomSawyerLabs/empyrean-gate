@@ -165,9 +165,10 @@ event nearest the drop is named in the verdict.
   `docs/report-bundle.md` and on `LightJournalEntry` in `src/types.ts`), 35f5a38
 - [x] B: panel + topbar button (`src/WhyDark.tsx`), reasoning in `src/lightDiagnosis.ts`
   (unit-tested), `tests/why-dark.spec.ts`, layout gate case
-- [ ] B: Neon review applied
+- [x] B: Neon review applied (d613c12; not taken: reordering the chain — its order is the
+  cause priority —, collapsing OK rows on phones, went-dim lines)
 - [x] README (Why are the lights dark?)
-- [ ] `docs/settings.png` regenerated, pushed
+- [x] `docs/*.png` regenerated, pushed
 
 ## Open questions
 
