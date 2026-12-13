@@ -58,6 +58,11 @@ where this plan says otherwise.
   Access → AI), like the join token: never compiled in (the repo and its
   releases are public), never mirrored to a follower, never in any client's
   state snapshot.
+- 2026-12-13 (answers to the open questions): order as listed (drift and the
+  converter first); on-air target is per request and a user setting, default
+  straight to air, with tests that nothing swaps in until it has compiled and
+  warmed up; games and DOOM stay modes over the patch; AI curator yes, off by
+  default, capped.
 
 ## Target model
 
@@ -73,8 +78,7 @@ opening, the follower.
 | Show playlist cues | A **show list**: patches with dwell + transition |
 | Autopilot (layer walk) | Drift on exposed knobs + `walk` / `autopilot` nodes (part B) |
 | Performance recording | Opening patch + timed knob/edit/effect events |
-| Games | A `game_world` node (later), until then a mode over the patch |
-| DOOM | Unchanged easter egg (open question) |
+| Games, DOOM | Unchanged: modes that play over the patch (decided 2026-12-13) |
 
 ## B. Unattended evolution
 
@@ -148,9 +152,14 @@ opening, the follower.
 
 ### C.5 On-air policy
 
-- Changes to the patch on air go **straight to air** through the seamless
-  swap (that is the point: fast), on a fork, with one-tap undo to the
-  version before. New patches go to **Ready**, and "put it on" takes them.
+- Where a change lands is per request ("put it on ready", "go live") and a
+  user setting; the default is **straight to air** for the patch on air,
+  through the seamless swap, on a fork, with one-tap undo to the version
+  before. New patches default to **Ready**, and "put it on" takes them.
+- Nothing swaps in until it has **compiled and warmed up** on every bus
+  (pipelines created, first frames rendered off-air). Tests: a patch that
+  fails to build, and one still warming, never reaches Program; the old
+  patch keeps playing.
 - Every agent change is an ordinary patch edit: in undo history, logged in
   the session transcript, credited to the agent.
 
@@ -166,7 +175,7 @@ opening, the follower.
 
 ## Plan / steps (each shippable and show-safe)
 
-1. [ ] **Drift on exposed knobs + `walk` / `autopilot` nodes** (B.1, B.2).
+1. [ ] **(current)** **Drift on exposed knobs + `walk` / `autopilot` nodes** (B.1, B.2).
        Move the OU / dwell / gray-code code from the engine into the patch
        runtime.
 2. [ ] **Stack → patch converter** (`crates/empyrean-patch`): layers + scene
@@ -182,10 +191,9 @@ opening, the follower.
 6. [ ] **Operator parity**: node on/off with the layer toggle envelope; Live
        chips and Control faders from a patch's Blend layers and exposed knobs.
 7. [ ] **AI curator** (B.4).
-8. [ ] **Game as a node**, then **flag day** (remove the stack path, layer UI,
+8. [ ] **Flag day** (remove the stack path, layer UI,
        `SCENE_PRESETS`, media-playlist playback) after a full show on patches.
 
-Order is a recommendation (open question 1).
 
 ## Findings / gotchas
 
@@ -200,16 +208,7 @@ Order is a recommendation (open question 1).
 
 ## Open questions
 
-1. **Order.** Recommendation: as listed (drift and the converter first, so
-   the agent edits a show that is already all patches). Alternative: agents
-   first (step 3 before 1–2), working only on patches until the converter
-   lands.
-2. **On-air autonomy.** Recommendation: edits to the patch on air go straight
-   to air (fork + undo), new patches to Ready.
-3. **Games and DOOM.** Recommendation: games become a node (step 8), DOOM
-   stays an easter egg overlay.
-4. **AI curator** while idle. Recommendation: build it, off by default, with
-   a nightly dollar cap.
+None open. (Answered 2026-12-13, see Decisions.)
 
 ## Things not to do
 
