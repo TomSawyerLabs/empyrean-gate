@@ -80,6 +80,9 @@ pub struct Engine {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::ComputePipeline,
+    /// gate.wgsl's `game_over`: game mode over a patch on air, which has no
+    /// game in its own shader. Runs after the patch whenever a game is on.
+    game_over: wgpu::ComputePipeline,
     /// Compiled from a patch's generated WGSL; used instead of `pipeline`
     /// whenever the frame carries `patch_params`.
     patch: Option<PatchPipelines>,
@@ -388,6 +391,7 @@ impl Engine {
             ],
         });
 
+        let [pipeline, game_over] = Self::make_pipelines(&device, &bind_group_layout)?;
         let mut engine = Self {
             id: NEXT_ENGINE_ID.fetch_add(1, Ordering::Relaxed),
             bind_group: Self::make_bind_group(
@@ -405,7 +409,8 @@ impl Engine {
                 &game_buf,
                 &touch_buf,
             ),
-            pipeline: Self::make_pipeline(&device, &bind_group_layout)?,
+            pipeline,
+            game_over,
             patch: None,
             patch_bind_group: Self::make_patch_bind_group(
                 &device,
@@ -451,11 +456,14 @@ impl Engine {
         Ok(engine)
     }
 
-    fn make_pipeline(
+    /// gate.wgsl's entry points: `main`, then `game_over`.
+    fn make_pipelines(
         device: &wgpu::Device,
         bgl: &wgpu::BindGroupLayout,
-    ) -> Result<wgpu::ComputePipeline> {
-        Self::build_pipeline(device, bgl, "gate", &shader_source())
+    ) -> Result<[wgpu::ComputePipeline; 2]> {
+        let pipelines =
+            Self::build_pipelines(device, bgl, "gate", &shader_source(), &["main", "game_over"])?;
+        Ok(pipelines.try_into().expect("one pipeline per entry point"))
     }
 
     fn build_pipeline(
@@ -510,7 +518,8 @@ impl Engine {
 
     /// Rebuild the pipeline from the (possibly edited) shader source. Dev feature.
     pub fn reload_shader(&mut self) -> Result<()> {
-        self.pipeline = Self::make_pipeline(&self.device, &self.bind_group_layout)?;
+        [self.pipeline, self.game_over] =
+            Self::make_pipelines(&self.device, &self.bind_group_layout)?;
         log::info!("shader reloaded");
         Ok(())
     }
@@ -639,10 +648,11 @@ impl Engine {
         let size = (npix as u64) * 4;
         let out = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("out"),
-            // Two frames: a patch's `finish` keeps frame N-1 in the second
-            // half for its Feedback node (patch_lib.wgsl); readback copies
-            // only the first.
-            size: size * 2,
+            // Three frames: a patch's `finish` keeps frame N-1 in the second
+            // third for its Feedback node (patch_lib.wgsl), and gate.wgsl's
+            // `game_over` writes a game over the patch into the last third.
+            // Readback copies the first, or the last when `game_over` ran.
+            size: size * 3,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
@@ -772,6 +782,10 @@ impl Engine {
             _ => None,
         };
 
+        // A game crossfading over a patch: the patch has no game in its own
+        // shader, so `game_over` composites it after the patch's pass.
+        let game_over = patch.is_some() && inputs.globals.game_active != 0;
+
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -799,10 +813,16 @@ impl Engine {
                 }
             }
             pass.dispatch_workgroups(self.npix.div_ceil(256), 1, 1);
+            if game_over {
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_pipeline(&self.game_over);
+                pass.dispatch_workgroups(self.npix.div_ceil(256), 1, 1);
+            }
         }
+        let frame_offset = if game_over { 2 * (self.npix as u64) * 4 } else { 0 };
         encoder.copy_buffer_to_buffer(
             &self.out_buf,
-            0,
+            frame_offset,
             &self.staging[write_slot],
             0,
             (self.npix as u64) * 4,

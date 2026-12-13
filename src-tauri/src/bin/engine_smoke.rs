@@ -487,6 +487,40 @@ fn run_patch_demo(engine: &mut Engine, options: &Options) -> Result<()> {
         "background build OK: {build_ms:.1} ms, {frames_meanwhile} frames rendered meanwhile \
          (worst {worst_ms:.2} ms)"
     );
+    game_over_patch_check(engine, &inputs)
+}
+
+/// A game (DOOM's raster here) covers a patch on air the way it covers the
+/// layer stack: fully faded in, every LED is the game's — pure green inside
+/// the frame, black outside it — and nothing of the patch shows.
+fn game_over_patch_check(engine: &mut Engine, inputs: &FrameInputs) -> Result<()> {
+    const GREEN: u32 = 0x00ff00;
+    let (width, height) = (320u32, 200u32);
+    let mut inputs = inputs.clone();
+    inputs.game_cells = Some(vec![GREEN; (width * height) as usize]);
+    inputs.globals.game_active = 1;
+    inputs.globals.game_mix = 1.0;
+    inputs.globals.game_theta = width;
+    inputs.globals.game_rings = height;
+    inputs.globals.game_style = 1;
+    let mut last = None;
+    // Ping-pong readback: the second render returns the first game frame.
+    for frame in 0..2 {
+        last = engine
+            .render(&inputs)
+            .with_context(|| format!("game over patch frame {frame}"))?
+            .map(<[u8]>::to_vec);
+        inputs.game_cells = None;
+    }
+    let rgb = last.context("no frame read back")?;
+    let leaked = rgb.chunks_exact(3).filter(|p| p[0] != 0 || p[2] != 0).count();
+    let green = rgb.chunks_exact(3).filter(|p| p[1] > 200).count();
+    anyhow::ensure!(
+        leaked == 0,
+        "{leaked} LEDs show the patch through a fully faded-in game"
+    );
+    anyhow::ensure!(green > 0, "the game frame never reached the LEDs over a patch");
+    println!("game over patch OK: {green} LEDs show the game frame");
     Ok(())
 }
 

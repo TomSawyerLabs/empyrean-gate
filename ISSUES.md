@@ -101,3 +101,18 @@ on 2026-10-17 (ports now carry their shape in `aria-label`); the rest remain.
   at the rim), but physical shapes (Perimeter's fence, Rally's ball against the hole) are not
   where the sim thinks they are. Passing the configured ratio into the sims
   means retuning constants that were placed relative to 0.32.
+
+## A scene handoff during a game dims the game
+
+- **What:** the handoff bus (`outgoing` in `run_frames`,
+  `src-tauri/src/engine/mod.rs`) copies the program's globals, so it renders
+  with `game_active` and `game_mix` set, but its own engine never receives
+  the game cells: its GAME buffer is all zeros. While a scene or patch
+  handoff runs under a game, the outgoing side shows a black game and the
+  eased crossfade blends it with the program's real one.
+- **How seen:** reading the code while fixing DOOM over a patch
+  (2026-12-12); not seen on the rig.
+- **How to reproduce:** start DOOM (or any game) with a playlist running, or
+  change scenes by hand while it runs; watch the game through the handoff.
+- **Why it matters:** the game, which should sit unchanged over whatever
+  the scene does, dips toward black for the handoff's length.

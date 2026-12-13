@@ -133,7 +133,9 @@ struct Touch {
 /// Raw touches, for the Touch mask / Touch glow nodes (`G.touch_count` live).
 /// A uniform, not storage: the shared bind group already uses the 8 storage
 /// buffers per stage that wgpu and WebGPU allow by default. Binding 9 is the
-/// layer stack's game grid, unused here. 32 = crate::touch::MAX_TOUCHES.
+/// game grid, unused here: on the gate, a game over a patch is composited by a
+/// separate pass after this shader (gate.wgsl's `game_over`). 32 =
+/// crate::touch::MAX_TOUCHES.
 @group(0) @binding(10) var<uniform> TOUCH: array<Touch, 32>;
 
 /// Textures the patch renders itself (abi::GRID_*): regions of up to

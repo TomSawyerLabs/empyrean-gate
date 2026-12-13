@@ -1578,14 +1578,8 @@ fn game_color(ctx: Ctx) -> vec3f {
 // Entry point
 // ---------------------------------------------------------------------------
 
-@compute @workgroup_size(256)
-fn main(@builtin(global_invocation_id) gid: vec3u) {
-    let idx = gid.x;
-    let total = G.spokes * G.pixels;
-    if idx >= total {
-        return;
-    }
-
+// Where LED `idx` sits: its spoke and place on it, in the rotated frame.
+fn gate_ctx(idx: u32) -> Ctx {
     let spoke = idx / G.pixels;
     let i = idx % G.pixels;
     let theta = f32(spoke) / f32(G.spokes) * TAU - G.rotation;
@@ -1598,6 +1592,33 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     ctx.r01 = r01;
     ctx.rn = rn;
     ctx.pos = rn * vec2f(cos(theta), sin(theta));
+    return ctx;
+}
+
+// The output stage every frame ends with: hue pull, master, a gentle soft
+// clip (linear below 0.8, compressed knee above, hard cap at 1), packed RGB.
+fn gate_finish(rgb: vec3f) -> u32 {
+    var acc = hue_pull(rgb);
+    acc = acc * G.master;
+    let knee = vec3f(0.8);
+    let over = max(acc - knee, vec3f(0.0));
+    acc = min(acc, knee) + over / (1.0 + over * 2.5);
+    acc = clamp(acc, vec3f(0.0), vec3f(1.0));
+
+    let r = u32(acc.r * 255.0 + 0.5);
+    let g = u32(acc.g * 255.0 + 0.5);
+    let b = u32(acc.b * 255.0 + 0.5);
+    return r | (g << 8u) | (b << 16u);
+}
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+    let idx = gid.x;
+    let total = G.spokes * G.pixels;
+    if idx >= total {
+        return;
+    }
+    let ctx = gate_ctx(idx);
 
     var acc = vec3f(0.0);
     if G.transition_active != 0u {
@@ -1670,17 +1691,28 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         acc += dab_color(DABS[d], ctx, d);
     }
 
-    acc = hue_pull(acc);
-    acc = acc * G.master;
+    OUT[idx] = gate_finish(acc);
+}
 
-    // Gentle soft clip: linear below 0.8, compressed knee above, hard cap at 1.
-    let knee = vec3f(0.8);
-    let over = max(acc - knee, vec3f(0.0));
-    acc = min(acc, knee) + over / (1.0 + over * 2.5);
-    acc = clamp(acc, vec3f(0.0), vec3f(1.0));
-
-    let r = u32(acc.r * 255.0 + 0.5);
-    let g = u32(acc.g * 255.0 + 0.5);
-    let b = u32(acc.b * 255.0 + 0.5);
-    OUT[idx] = r | (g << 8u) | (b << 16u);
+// Game mode over a patch on air. The patch's own `main` (patch_lib.wgsl) has
+// no game in it, so the engine runs this after it: the patch's finished frame
+// (OUT's first third) crossfades to the game's, written to OUT's last third,
+// which is what the engine reads back. The first two thirds stay the patch's
+// alone, so its Feedback never picks up the game. At full mix the LEDs match
+// the layer stack's game exactly; mid-fade the game passes through the output
+// stage on its own instead of blended with the scene first.
+@compute @workgroup_size(256)
+fn game_over(@builtin(global_invocation_id) gid: vec3u) {
+    let idx = gid.x;
+    let total = G.spokes * G.pixels;
+    if idx >= total {
+        return;
+    }
+    let scene = unpack4x8unorm(OUT[idx]).rgb;
+    let game = unpack4x8unorm(gate_finish(game_color(gate_ctx(idx)))).rgb;
+    let rgb = mix(scene, game, clamp(G.game_mix, 0.0, 1.0));
+    let r = u32(rgb.r * 255.0 + 0.5);
+    let g = u32(rgb.g * 255.0 + 0.5);
+    let b = u32(rgb.b * 255.0 + 0.5);
+    OUT[2u * total + idx] = r | (g << 8u) | (b << 16u);
 }

@@ -179,6 +179,16 @@ it in non-free; its hashes are recorded in `src-tauri/doom/README.md`).
   key is refused with "Someone else has the DOOM controls right now."; face-me
   and mirror reach status; Quit kills the child after the 2 s fade; a
   controller that vanishes ends DOOM 15.5 s later with "the player left".
+- **Invisible over a patch (2026-12-12, found after a show):** node-graph
+  patches (Oct 2026) render with their own generated shader
+  (`patch_lib.wgsl`), which has no GAME binding and never composited game
+  mode, so with a patch on air DOOM ran (HUD and controls worked) but every
+  LED kept showing the patch. Fixed with gate.wgsl's `game_over` entry point,
+  run after the patch's pass when a game is on; it writes OUT's new last
+  third so the patch's Feedback never sees the game. `engine-smoke --patch`
+  now checks a full-mix raster replaces every LED. Effects with the overlay
+  toggle on still sit under the game over a patch (a patch only draws
+  effects it wires).
 - `tests/fixtures/default-status.json` is a drift-guarded serialization of
   `RuntimeStatus::default()`; regenerate with
   `EMPYREAN_UPDATE_FIXTURES=1 cargo test fixture` after adding status fields.
