@@ -28,7 +28,7 @@ test("output turned off: the verdict, who did it, and the fix", async ({ page })
 
   const dialog = page.getByRole("dialog", { name: "Why are the lights dark?" });
   await expect(dialog.locator(".why-dark-verdict")).toContainText("sACN output is off");
-  await expect(dialog.locator(".why-dark-drop")).toContainText("Layout test turned sACN output off");
+  await expect(dialog.locator(".why-dark-drop")).toContainText("“Layout test” turned sACN output off");
   await expect(dialog.locator(".why-dark-events li.cause")).toContainText("Layout test");
 
   await dialog.locator(".why-dark-verdict").getByRole("button", { name: "Turn output on" }).click();
@@ -41,7 +41,7 @@ test("a follower is on standby, not dark", async ({ page }) => {
   await openAs(page, "follower");
   await expect(page.locator(".why-dark-btn")).toHaveClass(/is-standby/);
   await page.locator(".why-dark-btn").click();
-  await expect(page.locator(".why-dark-verdict")).toContainText("the leader is the one transmitting");
+  await expect(page.locator(".why-dark-verdict")).toContainText("this machine is the backup");
 });
 
 test("a lit rig says so and Escape closes the panel", async ({ page }) => {

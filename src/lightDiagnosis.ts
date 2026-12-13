@@ -20,7 +20,8 @@ const MASTER_DARK = 0.03;
 /** …and below this as dimming. */
 const MASTER_DIM = 0.25;
 
-export type LinkState = "ok" | "dim" | "dark" | "info";
+/** `idle`: not broken, just downstream of a link that stopped output. */
+export type LinkState = "ok" | "dim" | "dark" | "info" | "idle";
 
 /** One-tap remedies the panel knows how to perform. */
 export type Fix =
@@ -40,6 +41,8 @@ export interface ChainLink {
   /** Seconds since the gate behind this link last changed, when known. */
   since?: number;
   fix?: Fix;
+  /** The verdict's opening word when this link is the cause ("Dark" by default). */
+  verdictWord?: string;
 }
 
 export interface Verdict {
@@ -48,6 +51,8 @@ export interface Verdict {
   state: "lit" | "dim" | "dark" | "standby" | "unknown";
   headline: string;
   fix?: Fix;
+  /** The link the verdict blames; its own fix button is not repeated. */
+  cause?: ChainLink["id"];
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -92,26 +97,26 @@ export function diagnose(status: RuntimeStatus, config: AppConfig): ChainLink[] 
   // 3. Holds: output is on but the engine is deliberately not sending.
   const h = lp.holds;
   const hold: ChainLink | null = h.leaving
-    ? { id: "holds", label: "Holds", state: "dark", detail: "Handed over to a newer instance; this one never sends again", since: since(status, "leaving") }
+    ? { id: "holds", label: "Standby & holds", state: "dark", detail: "Handed over to a newer instance; this one never sends again", since: since(status, "leaving") }
     : h.close_grace
-      ? { id: "holds", label: "Holds", state: "dark", detail: "The last window was closed on a live show; dark until it is reopened", since: since(status, "close_grace") }
+      ? { id: "holds", label: "Standby & holds", state: "dark", detail: "The last window was closed on a live show; dark until it is reopened", since: since(status, "close_grace") }
       : h.follower
         ? {
             id: "holds",
-            label: "Holds",
+            label: "Standby & holds",
             state: "info",
-            detail: `Following ${status.peer.peer_name || "the leader"}: the leader is the one transmitting`,
+            detail: `${status.peer.peer_name || "The show machine"} is transmitting; this machine is the backup`,
             since: since(status, "follower"),
             fix: { kind: "open", hash: "settings/rig", label: "Redundancy settings" },
           }
         : h.split_brain
-          ? { id: "holds", label: "Holds", state: "dark", detail: "Our sACN identity is on the wire from another machine, so this one yields", since: since(status, "split_brain") }
+          ? { id: "holds", label: "Standby & holds", state: "dark", detail: "Our sACN identity is on the wire from another machine, so this one yields", since: since(status, "split_brain") }
           : h.startup
-            ? { id: "holds", label: "Holds", state: "dark", detail: "Waiting for the previous instance to stop before taking over", since: since(status, "startup") }
+            ? { id: "holds", label: "Standby & holds", state: "dark", detail: "Waiting for the previous instance to stop before taking over", since: since(status, "startup") }
             : h.silent_stop
-              ? { id: "holds", label: "Holds", state: "info", detail: "Stopped as backup; the returning leader carries the stream", since: since(status, "silent_stop") }
+              ? { id: "holds", label: "Standby & holds", state: "info", detail: "Stopped as backup; the returning leader carries the stream", since: since(status, "silent_stop") }
               : null;
-  links.push(hold ?? { id: "holds", label: "Holds", state: "ok", detail: "Nothing is holding output back" });
+  links.push(hold ?? { id: "holds", label: "Standby & holds", state: "ok", detail: "Active transmitter" });
 
   // 4. The wire.
   if (lp.sending && status.sacn_pps === 0) {
@@ -125,20 +130,31 @@ export function diagnose(status: RuntimeStatus, config: AppConfig): ChainLink[] 
   } else if (status.sacn_error) {
     links.push({ id: "wire", label: "Wire", state: "dim", detail: `sACN error: ${status.sacn_error}`, fix: { kind: "open", hash: "settings/rig", label: "sACN settings" } });
   } else if (lp.sending) {
-    links.push({ id: "wire", label: "Wire", state: "ok", detail: `${status.sacn_pps} packets/s to ${status.sacn_universes} universes`, since: since(status, "sending") });
+    links.push({ id: "wire", label: "Wire", state: "ok", detail: `${status.sacn_pps.toLocaleString()} packets/s to ${status.sacn_universes} universes`, since: since(status, "sending") });
   } else {
-    links.push({ id: "wire", label: "Wire", state: "info", detail: "Not sending (see above)", since: since(status, "sending") });
+    links.push({ id: "wire", label: "Wire", state: "idle", detail: "Paused: nothing is being sent (see above)", since: since(status, "sending") });
   }
 
   // 5. Other sources fighting for the rig.
   const level = severity(status.sacn_peers);
   const rivals = contenders(status.sacn_peers);
-  const diagnoseLink = { kind: "open", hash: "diagnose", label: "Other sACN sources" } as const;
+  const diagnoseLink = { kind: "open", hash: "diagnose", label: "Inspect sources" } as const;
+  const priorities = (p: (typeof rivals)[number]) => ` (priority ${p.priority} vs. ${p.our_priority})`;
   links.push(
     level === "overridden"
-      ? { id: "rig", label: "Other sources", state: "dark", detail: `${peerLabel(rivals.find((p) => p.wins) ?? rivals[0])} outranks this app; the rig follows it`, fix: diagnoseLink }
+      ? (() => {
+          const winner = rivals.find((p) => p.wins) ?? rivals[0];
+          return {
+            id: "rig" as const,
+            label: "Other sources",
+            state: "dark" as const,
+            detail: `${peerLabel(winner)} outranks this app${priorities(winner)}, so the rig follows it`,
+            fix: diagnoseLink,
+            verdictWord: "Overridden",
+          };
+        })()
       : level === "merging"
-        ? { id: "rig", label: "Other sources", state: "dim", detail: `${peerLabel(rivals.find((p) => p.ties) ?? rivals[0])} merges with this app at equal priority`, fix: diagnoseLink }
+        ? { id: "rig", label: "Other sources", state: "dim", detail: `${peerLabel(rivals.find((p) => p.ties) ?? rivals[0])} merges with this app at equal priority`, fix: diagnoseLink, verdictWord: "Merging" }
         : level === "present"
           ? { id: "rig", label: "Other sources", state: "info", detail: `${peerLabel(rivals[0])} shares our universes but loses` }
           : { id: "rig", label: "Other sources", state: "ok", detail: "No other source on our universes" },
@@ -150,12 +166,12 @@ export function diagnose(status: RuntimeStatus, config: AppConfig): ChainLink[] 
   // 7. Ground truth: the wire level.
   links.push(
     !lp.sending
-      ? { id: "measured", label: "Measured", state: "dark", detail: "Nothing is being sent" }
+      ? { id: "measured", label: "Output level", state: "idle", detail: "Not transmitting" }
       : lp.level.max < DARK_LEVEL
-        ? { id: "measured", label: "Measured", state: "dark", detail: `The frames on the wire are black (brightest channel ${pct(lp.level.max)})` }
+        ? { id: "measured", label: "Output level", state: "dark", detail: `The frames on the wire are black (peak ${pct(lp.level.max)})` }
         : lp.output_fade < 1
-          ? { id: "measured", label: "Measured", state: "dim", detail: `Fading up after output came on (${pct(lp.output_fade)})` }
-          : { id: "measured", label: "Measured", state: "ok", detail: `Brightest channel ${pct(lp.level.max)}, average ${pct(lp.level.mean)}` },
+          ? { id: "measured", label: "Output level", state: "dim", detail: `Fading up after output came on (${pct(lp.output_fade)})` }
+          : { id: "measured", label: "Output level", state: "ok", detail: `Peak channel ${pct(lp.level.max)}, average ${pct(lp.level.mean)}` },
   );
   return links;
 }
@@ -166,10 +182,10 @@ function content(status: RuntimeStatus, config: AppConfig): ChainLink {
   if (status.test.active) {
     // The rig is lit, just not with the show: dim, not dark (a Blackout test
     // pattern still reads dark on the measured link below).
-    return { ...base, state: "dim", detail: `Test mode replaces the show: ${status.test.summary}`, since: since(status, "test_mode"), fix: { kind: "disarm_test" } };
+    return { ...base, state: "dim", verdictWord: "Test mode", detail: `Overriding the show with ${status.test.summary}`, since: since(status, "test_mode"), fix: { kind: "disarm_test" } };
   }
   if (lp.master_drop_latched) {
-    return { ...base, state: "dark", detail: "DJ LINK master-audio drop blackout: holds until the music comes back", since: since(status, "master_drop_latched") };
+    return { ...base, state: "dark", detail: "Blacked out after the DJ LINK master audio dropped; the lights return when the music does", since: since(status, "master_drop_latched") };
   }
   if (lp.effective_master <= MASTER_DARK) {
     const fader = config.render.master_brightness;
@@ -214,20 +230,20 @@ function content(status: RuntimeStatus, config: AppConfig): ChainLink {
 export function verdict(status: RuntimeStatus | null, config: AppConfig | null, links: ChainLink[] | null): Verdict {
   if (!status || !config || !links) return { state: "unknown", headline: "Waiting for the backend…" };
   const dark = links.find((l) => l.state === "dark" && l.id !== "measured");
-  if (dark) return { state: "dark", headline: `Dark: ${lowerFirst(dark.detail)}.`, fix: dark.fix };
+  if (dark) return { state: "dark", headline: `${dark.verdictWord ?? "Dark"}: ${lowerFirst(dark.detail)}.`, fix: dark.fix, cause: dark.id };
   // A follower sends nothing on purpose; the rig's light is the leader's.
   const standby = links.find((l) => l.id === "holds" && l.state === "info");
-  if (standby) return { state: "standby", headline: `Standby: ${lowerFirst(standby.detail)}.`, fix: standby.fix };
+  if (standby) return { state: "standby", headline: `Standby: ${lowerFirst(standby.detail)}.`, fix: standby.fix, cause: standby.id };
   const measured = links.find((l) => l.id === "measured");
   const dim = links.find((l) => l.state === "dim");
   if (measured?.state === "dark") {
     // Something upstream dims rather than cuts, but the wire says black: that
     // dimming is the best explanation there is (a Blackout test pattern, a
     // master at 1 %).
-    if (dim && dim.id !== "measured") return { state: "dark", headline: `Dark: ${lowerFirst(dim.detail)}.`, fix: dim.fix };
+    if (dim && dim.id !== "measured") return { state: "dark", headline: `${dim.verdictWord ?? "Dark"}: ${lowerFirst(dim.detail)}.`, fix: dim.fix, cause: dim.id };
     return { state: "dark", headline: `Dark: ${lowerFirst(measured.detail)}, and nothing upstream explains it — the show itself is rendering black.` };
   }
-  if (dim) return { state: "dim", headline: `${dim.detail}.`, fix: dim.fix };
+  if (dim) return { state: "dim", headline: `${dim.verdictWord ? `${dim.verdictWord}: ${lowerFirst(dim.detail)}` : dim.detail}.`, fix: dim.fix, cause: dim.id };
   return { state: "lit", headline: `Lit: ${lowerFirst(measured?.detail ?? "sending")}.` };
 }
 
@@ -311,7 +327,7 @@ const GATE_PHRASES: Record<LightGate, [on: string, off: string]> = {
   close_grace: ["closed the last window on a live show", "reopened the window"],
   leaving: ["handed over to a newer instance", "stopped handing over"],
   silent_stop: ["stopped as backup for the returning leader", "resumed sending"],
-  master_drop_latched: ["DJ LINK master-audio drop blacked out the show", "the music came back after a DJ LINK drop"],
+  master_drop_latched: ["the DJ LINK master audio dropped", "the music came back after a DJ LINK drop"],
   test_mode: ["armed test mode", "disarmed test mode"],
   game: ["started a game", "stopped the game"],
   patch_active: ["put a patch on air", "took the patch off air"],
@@ -320,7 +336,7 @@ const GATE_PHRASES: Record<LightGate, [on: string, off: string]> = {
 /** One journal entry as a phrase: "Layout test turned sACN output off". */
 export function describeEntry(e: LightJournalEntry): string {
   const d = e.detail;
-  const who = e.client ? `${e.client} ` : "";
+  const who = e.client ? `“${e.client}” ` : "";
   const text = (() => {
     switch (e.kind) {
       case "gate": {
@@ -379,6 +395,5 @@ export function describeEntry(e: LightJournalEntry): string {
 /** "4.2 s ago (8:52:13 PM)": relative, then the viewer's local clock time. */
 export function formatAgo(agoMs: number, now = Date.now()): string {
   const at = new Date(now - agoMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-  const secs = agoMs / 1000;
-  return `${secs < 10 ? secs.toFixed(1) : Math.round(secs)} s ago (${at})`;
+  return `${Math.max(0, Math.round(agoMs / 1000))} s ago (${at})`;
 }

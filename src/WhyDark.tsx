@@ -31,10 +31,21 @@ function useVerdict() {
 /** The top-bar button. Tinted when the rig is dark or dimmed. */
 export function WhyDarkButton({ onOpen }: { onOpen: () => void }) {
   const { verdict: v } = useVerdict();
-  const label = v.state === "dark" ? "Why dark?" : v.state === "dim" ? "Why dim?" : "Lights";
+  const [label, short] =
+    v.state === "dark"
+      ? ["Why dark?", "Dark"]
+      : v.state === "dim"
+        ? ["Why dim?", "Dim"]
+        : v.state === "standby"
+          ? ["Standby", "Standby"]
+          : v.state === "lit"
+            ? ["Lit", ""]
+            : ["Lights", ""];
   return (
     <button className={`ghost why-dark-btn is-${v.state}`} aria-label={`${label} ${v.headline}`} onClick={onOpen}>
       <span className="why-dark-dot" aria-hidden="true" /> <span className="btn-label">{label}</span>
+      {/* Phones drop .btn-label; an abnormal state keeps one word there. */}
+      {short && <span className="why-dark-short">{short}</span>}
     </button>
   );
 }
@@ -52,7 +63,7 @@ function fixLabel(fix: Fix): string {
     case "layers_on":
       return "All layers on";
     case "open":
-      return `Open ${fix.label}`;
+      return fix.label;
   }
 }
 
@@ -131,7 +142,9 @@ export default function WhyDarkPanel({ onClose }: { onClose: () => void }) {
           <h2 id="why-dark-title">
             {v.state === "standby"
               ? "Who is lighting the rig?"
-              : `Why are the lights ${v.state === "lit" ? "on" : v.state === "dim" ? "dim" : "dark"}?`}
+              : v.state === "lit"
+                ? "Light output"
+                : `Why are the lights ${v.state === "dim" ? "dim" : "dark"}?`}
           </h2>
           <button className="ghost" aria-label="Close" onClick={onClose}>
             ✕
@@ -162,19 +175,24 @@ export default function WhyDarkPanel({ onClose }: { onClose: () => void }) {
           </p>
         )}
 
-        <WireStrip report={report} dropAgoMs={drop?.agoMs ?? null} eventAgos={events.map((e) => e.ago_ms)} />
+        <WireStrip
+          report={report}
+          dropAgoMs={drop?.agoMs ?? null}
+          eventAgos={events.map((e) => e.ago_ms)}
+          standby={v.state === "standby"}
+        />
         {error && <p className="warn">Light report unavailable: {error}</p>}
 
         <h3>From the GPU to the rig</h3>
         <ol className="why-dark-chain">
           {links?.map((l) => (
-            <ChainRow key={l.id} link={l} onFix={(fix) => apply(fix, config)} />
+            <ChainRow key={l.id} link={l} showFix={l.id !== v.cause} onFix={(fix) => apply(fix, config)} />
           ))}
         </ol>
 
         <h3>Last 30 seconds</h3>
         {events.length === 0 ? (
-          <p className="hint">Nothing happened that could change the light.</p>
+          <p className="hint">No output changes in the last 30 seconds.</p>
         ) : (
           <ol className="why-dark-events">
             {events.map((e, i) => (
@@ -191,7 +209,7 @@ export default function WhyDarkPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ChainRow({ link, onFix }: { link: ChainLink; onFix: (fix: Fix) => void }) {
+function ChainRow({ link, showFix, onFix }: { link: ChainLink; showFix: boolean; onFix: (fix: Fix) => void }) {
   return (
     <li className={`why-dark-link is-${link.state}`}>
       <span className="why-dark-link-dot" aria-label={link.state} />
@@ -200,7 +218,7 @@ function ChainRow({ link, onFix }: { link: ChainLink; onFix: (fix: Fix) => void 
         {link.detail}
         {link.since !== undefined && <span className="hint"> · for {formatSince(link.since)}</span>}
       </span>
-      {link.fix && (
+      {link.fix && showFix && (
         <button className="ghost" onClick={() => onFix(link.fix!)}>
           {fixLabel(link.fix)}
         </button>
@@ -215,15 +233,20 @@ function WireStrip({
   report,
   dropAgoMs,
   eventAgos,
+  standby,
 }: {
   report: LightReport | null;
   dropAgoMs: number | null;
   eventAgos: number[];
+  /** Not sending on purpose (a follower): shade it as standby, not as a fault. */
+  standby: boolean;
 }) {
   const W = 600;
-  const H = 90;
+  const H = 104;
+  // A gutter above the plot carries the event numbers.
+  const TOP = 16;
   const x = (agoMs: number) => W * (1 - Math.min(WINDOW_MS, Math.max(0, agoMs)) / WINDOW_MS);
-  const y = (v: number) => H - 4 - Math.min(1, Math.max(0, v)) * (H - 8);
+  const y = (v: number) => H - 4 - Math.min(1, Math.max(0, v)) * (H - TOP - 6);
   const h = report?.history ?? [];
   const maxLine = h.map((s) => `${x(s.ago_ms).toFixed(1)},${y(s.max).toFixed(1)}`).join(" ");
   const meanArea =
@@ -242,24 +265,42 @@ function WireStrip({
     <figure className="why-dark-strip">
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Measured wire level over the last 30 seconds">
         {gaps.map(([a, b]) => (
-          <rect key={a} className="why-dark-gap" x={x(a)} width={Math.max(2, x(b) - x(a))} y={0} height={H} />
+          <rect
+            key={a}
+            className={standby ? "why-dark-gap standby" : "why-dark-gap"}
+            x={x(a)}
+            width={Math.max(2, x(b) - x(a))}
+            y={TOP}
+            height={H - TOP}
+          />
         ))}
         <polygon className="why-dark-mean" points={meanArea} />
         <polyline className="why-dark-max" points={maxLine} />
         {eventAgos.map((ago, i) => (
           <g key={`${ago}-${i}`} className="why-dark-tick">
-            <line x1={x(ago)} x2={x(ago)} y1={10} y2={H} />
-            <text x={x(ago)} y={9} textAnchor="middle">
+            <line x1={x(ago)} x2={x(ago)} y1={TOP} y2={H} />
+            <text x={Math.min(W - 6, Math.max(6, x(ago)))} y={11} textAnchor="middle">
               {i + 1}
             </text>
           </g>
         ))}
-        {dropAgoMs !== null && <line className="why-dark-drop-line" x1={x(dropAgoMs)} x2={x(dropAgoMs)} y1={0} y2={H} />}
+        {dropAgoMs !== null && <line className="why-dark-drop-line" x1={x(dropAgoMs)} x2={x(dropAgoMs)} y1={TOP} y2={H} />}
       </svg>
       <figcaption className="hint">
-        <span>30 s ago</span>
-        <span>Line: brightest channel · fill: average · red: not sending</span>
-        <span>now</span>
+        <span className="why-dark-axis">
+          <span>30 s ago</span>
+          <span>now</span>
+        </span>
+        <span className="why-dark-legend">
+          <span><i className="sw-peak" /> Peak</span>
+          <span><i className="sw-mean" /> Average</span>
+          <span><i className={standby ? "sw-gap standby" : "sw-gap"} /> {standby ? "Standby" : "Not sending"}</span>
+          {dropAgoMs !== null && (
+            <span>
+              <i className="sw-drop" /> Went dark
+            </span>
+          )}
+        </span>
       </figcaption>
     </figure>
   );

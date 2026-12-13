@@ -63,7 +63,7 @@ describe("verdict", () => {
     rig.status.light_path.holds.follower = true;
     const v = judge(rig);
     expect(v.state).toBe("standby");
-    expect(v.headline).toContain("leader is the one transmitting");
+    expect(v.headline).toContain("this machine is the backup");
   });
 
   test("test mode, the DJ LINK drop, and a zero master each name themselves", () => {
@@ -73,11 +73,11 @@ describe("verdict", () => {
     expect(judge(test1).fix).toEqual({ kind: "disarm_test" });
     expect(judge(test1).state).toBe("dim");
     test1.status.light_path.level = { max: 0, mean: 0 };
-    expect(judge(test1).headline).toBe("Dark: test mode replaces the show: Blackout.");
+    expect(judge(test1).headline).toBe("Test mode: overriding the show with Blackout.");
 
     const drop = lit();
     drop.status.light_path.master_drop_latched = true;
-    expect(judge(drop).headline).toContain("master-audio drop");
+    expect(judge(drop).headline).toContain("master audio dropped");
 
     const master = lit();
     master.config.render.master_brightness = 0;
@@ -112,7 +112,7 @@ describe("lastDarkening", () => {
     const moment = lastDarkening(report([unrelated, off, derived]));
     expect(moment?.agoMs).toBe(4100);
     expect(moment?.cause).toBe(off);
-    expect(describeEntry(off)).toBe("Layout test turned sACN output off");
+    expect(describeEntry(off)).toBe("“Layout test” turned sACN output off");
   });
 
   test("a drop with no explaining event says so", () => {
