@@ -29,7 +29,7 @@
 //! not from the parsed body, so a wrong offset degrades the model/firmware text
 //! rather than losing the controller.
 
-use crate::addressing::{ControllerRef, parse_entry, parse_mac};
+use crate::addressing::parse_mac;
 use crate::config::AppConfig;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -67,8 +67,13 @@ pub struct FoundController {
     pub outputs: u32,
     pub temperature_c: Option<f32>,
     pub dhcp: Option<bool>,
-    /// True when `output.controllers` names this controller, by IP or by MAC.
+    /// True when this rig uses it: it listens to universes Empyrean sends, or an
+    /// IP pin in `output.controllers` names it (see `addressing::reconcile_scan`).
     pub expected: bool,
+    /// The sACN universes it is set up to receive, read from the box, e.g. "1–12".
+    pub universes: String,
+    /// Why its settings could not be read, when they could not.
+    pub read_error: Option<String>,
 }
 
 /// Another E1.31 source heard on the wire — i.e. something else driving lights.
@@ -86,9 +91,9 @@ pub struct DiscoveryResult {
     pub scanned_interface: String,
     pub duration_ms: u32,
     pub found: Vec<FoundController>,
-    /// Controller entries (IPs or MACs) that nothing answered for.
+    /// IPs pinned in `output.controllers` that nothing answered for.
     pub missing: Vec<String>,
-    /// Controllers that answered but are not in `output.controllers`.
+    /// Controllers that answered but listen to none of our universes.
     pub unexpected: Vec<String>,
     pub other_sources: Vec<SacnSourceSeen>,
     /// Non-fatal problems (a socket that would not bind, a blocked port). Shown
@@ -420,38 +425,10 @@ pub fn probe_controllers(interface: &str, duration: Duration) -> (Vec<FoundContr
     (heard.controllers.into_values().collect(), heard.errors)
 }
 
-/// Mark which found controllers the controller list expects, and list the
-/// entries nobody answered for. An IP entry matches the address a reply came
-/// from; a MAC entry matches the MAC the controller reported, wherever it is.
-/// Returns `(missing, unexpected)`.
-pub fn reconcile(entries: &[String], found: &mut [FoundController]) -> (Vec<String>, Vec<String>) {
-    let refs: Vec<(String, ControllerRef)> = entries
-        .iter()
-        .map(|e| (e.trim().to_string(), parse_entry(e)))
-        .filter(|(_, r)| *r != ControllerRef::Empty)
-        .collect();
-    let matches = |r: &ControllerRef, c: &FoundController| match r {
-        ControllerRef::Ip(ip) => c.ip == ip.to_string(),
-        ControllerRef::Mac(mac) => parse_mac(&c.mac) == Some(*mac),
-        ControllerRef::Empty | ControllerRef::Invalid => false,
-    };
-    for c in found.iter_mut() {
-        c.expected = refs.iter().any(|(_, r)| matches(r, c));
-    }
-    let mut missing: Vec<String> = refs
-        .iter()
-        .filter(|(_, r)| !found.iter().any(|c| matches(r, c)))
-        .map(|(text, _)| text.clone())
-        .collect();
-    missing.sort();
-    missing.dedup();
-    let unexpected = found.iter().filter(|c| !c.expected).map(|c| c.ip.clone()).collect();
-    (missing, unexpected)
-}
-
-/// Scan for controllers and other sACN sources, reconciled against the config.
-/// Blocking for roughly `duration`; call it off the async runtime (see
-/// `server.rs`), holding `SharedState::probe_lock`.
+/// Scan for controllers and other sACN sources. Blocking for roughly `duration`;
+/// call it off the async runtime (see `server.rs`), holding
+/// `SharedState::probe_lock`. `addressing::record_scan` then reads each box and
+/// reconciles the answers against the rig.
 pub fn scan(cfg: &AppConfig, duration: Duration) -> DiscoveryResult {
     let started = Instant::now();
     let interface: Ipv4Addr = cfg.output.interface.parse().unwrap_or(Ipv4Addr::UNSPECIFIED);
@@ -461,8 +438,7 @@ pub fn scan(cfg: &AppConfig, duration: Duration) -> DiscoveryResult {
         .unwrap_or_default();
 
     let heard = probe(interface, duration, true, &own_cid);
-    let mut found: Vec<FoundController> = heard.controllers.into_values().collect();
-    let (missing, unexpected) = reconcile(&cfg.output.controllers, &mut found);
+    let found: Vec<FoundController> = heard.controllers.into_values().collect();
     DiscoveryResult {
         scanned_interface: if cfg.output.interface.is_empty() {
             "default".into()
@@ -471,8 +447,8 @@ pub fn scan(cfg: &AppConfig, duration: Duration) -> DiscoveryResult {
         },
         duration_ms: started.elapsed().as_millis() as u32,
         found,
-        missing,
-        unexpected,
+        missing: Vec::new(),
+        unexpected: Vec::new(),
         other_sources: heard.sources.into_values().collect(),
         errors: heard.errors,
     }
@@ -648,23 +624,5 @@ mod tests {
 
         // A data packet on the same port is not a discovery advertisement.
         assert!(parse_sacn_discovery(&[0u8; 638], IP).is_none());
-    }
-
-    #[test]
-    fn reconcile_matches_ip_entries_by_address_and_mac_entries_by_mac() {
-        let mut found = vec![
-            FoundController { ip: "10.0.0.5".into(), mac: "00:50:C2:00:00:05".into(), ..Default::default() },
-            // A MAC entry finds its box wherever DHCP put it, in any spelling.
-            FoundController { ip: "10.0.0.77".into(), mac: "00:50:c2:00:00:06".into(), ..Default::default() },
-            FoundController { ip: "10.0.0.99".into(), mac: "00:50:C2:00:00:99".into(), ..Default::default() },
-        ];
-        let entries: Vec<String> = ["10.0.0.5", "0050.c200.0006", "", "00:50:C2:00:00:07", "10.0.0.8"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let (missing, unexpected) = reconcile(&entries, &mut found);
-        assert!(found[0].expected && found[1].expected && !found[2].expected);
-        assert_eq!(missing, vec!["00:50:C2:00:00:07".to_string(), "10.0.0.8".to_string()]);
-        assert_eq!(unexpected, vec!["10.0.0.99".to_string()]);
     }
 }

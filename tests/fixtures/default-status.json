@@ -150,7 +150,17 @@
     "roster_truncated": 0
   },
   "discovery_running": false,
-  "controller_addresses": [],
+  "controller_routing": {
+    "unicast": false,
+    "boxes": [],
+    "spokes": [],
+    "unrouted": "",
+    "unrouted_count": 0,
+    "shared": [],
+    "pins": [],
+    "ignored_entries": [],
+    "sweep_note": null
+  },
   "peer": {
     "role": "",
     "connected": false,

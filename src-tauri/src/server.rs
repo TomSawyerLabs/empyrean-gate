@@ -3154,16 +3154,18 @@ async fn handle_msg(
             } else {
                 let state2 = state.clone();
                 state2.broadcast_state(); // light up the "scanning…" state now
+                let handle = tokio::runtime::Handle::current();
                 tokio::task::spawn_blocking(move || {
                     let cfg = state2.config.read().clone();
                     // Waits out a background resolver probe (≤ 1.5 s) rather than
                     // sharing the discovery ports with it.
-                    let result = {
+                    let mut result = {
                         let _ports = state2.probe_lock.lock();
                         crate::discovery::scan(&cfg, std::time::Duration::from_secs(3))
                     };
-                    // Anything the scan heard updates MAC-addressed controllers now.
-                    crate::addressing::record(&state2, &result.found);
+                    // Read every box it heard, so the result says what each one
+                    // listens to, and reconcile against the rig.
+                    crate::addressing::record_scan(&state2, &mut result, &handle);
                     log::info!(
                         "controller scan: {} found, {} missing, {} other sACN source(s)",
                         result.found.len(),

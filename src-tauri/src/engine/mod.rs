@@ -2289,8 +2289,8 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             }
         }
         let current_epoch = state.epoch();
-        // A MAC-addressed controller found or moved re-plans the sender just like
-        // a config change does (see `addressing`).
+        // A controller found, moved or re-read re-plans the sender just like a
+        // config change does (see `addressing`).
         let current_address_epoch = state.address_epoch.load(Ordering::SeqCst);
         if current_epoch != epoch || current_address_epoch != address_epoch {
             epoch = current_epoch;
@@ -2309,7 +2309,13 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     ready.ensure_capacity(cfg.geometry.pixel_count() as u32);
                 }
                 if let Some(s) = sacn.as_mut() {
-                    s.configure(&cfg.geometry, &cfg.output, &state.addresses.read());
+                    let routes = crate::addressing::plan_routes(
+                        &cfg.geometry,
+                        &cfg.output,
+                        &state.addresses.read(),
+                        crate::addressing::unix_now(),
+                    );
+                    s.configure(&cfg.geometry, &cfg.output, &routes);
                     let mut st = state.status.lock();
                     st.sacn_universes = s.universe_count();
                     st.sacn_error = s.error_message();

@@ -1,134 +1,125 @@
-# Controller addressing: fixed IPs and MAC-keyed discovery
+# Controller addressing: zero-config unicast routing by universe
 
 ## Goal
 
-Unicast sACN (see `plans/gate-network.md`) needs to know each PixLite's IP. Support
-both ways of getting it:
+Unicast sACN (see `plans/gate-network.md`) with **nothing to enter by hand**. Every
+PixLite already knows which universes it listens to (that is why multicast works).
+Empyrean reads each box's own settings over the Advatek HTTP API and sends every
+universe straight to the box(es) that listen for it. Boxes are found by Advatek
+discovery and by a unicast sweep of the lighting subnet, so finding them does not
+depend on multicast either.
 
-- **Fixed IP** — what exists today: `output.controllers` holds IPv4 addresses in
-  spoke order.
-- **MAC-keyed** — a controller entry may instead be the box's MAC address. Empyrean
-  finds the box's current IP with Advatek discovery, keeps it current in the
-  background, and remembers it across restarts. No static IPs or DHCP
-  reservations needed.
-
-Entries can be mixed freely in one list.
+V1 (v0.17.0, 2026-10-19) needed each box's MAC typed into `output.controllers` in
+spoke order ("Use as controller N"). Cameron, 2026-12-12: still too manual. V2
+replaces it.
 
 ## Environment / context
 
-- 16× PixLite E4-S Mk3, answering Advatek DiscProt (Mk3+) discovery — already
-  implemented read-only in `src-tauri/src/discovery.rs` (the Test tab's Scan).
-- Routing today: `geometry::controller_for_spoke` picks list entry
-  `spoke / strings_per_controller`; `SacnSender::configure` parses it as an IPv4
-  address. Anything unparsable silently gets no destination.
-- The engine rebuilds the sender plan when `(geometry, output)` changes
-  (`engine/mod.rs`, the `output_cfg_key` check). `configure` carries sequence
-  numbers across rebuilds and only terminates universes the new plan drops.
+- 16× PixLite E4-S Mk3, 4 spokes each, 64 spokes, 192 data universes. Answers
+  Advatek DiscProt discovery (`src-tauri/src/discovery.rs`).
+- **The Mk3 HTTP API**: Advatek's "PixLite Mk3 API v1.7 (2025-10-09)", mirrored in
+  `trentwadams/LEDrums` at `docs/pixlite-api/PixLite Mk3 API v1.7 (20251009).md`
+  (Advatek has no public link). xLights' `src-core/controllers/Pixlite16.cpp`
+  (`GetMK3Config`) uses the same calls against real boxes.
+  - `GET http://<ip>/ver` (no auth, no version) → `{"resp":"version","result":{"apiVer":
+    [{"maj":"v1","min":[0,7]}],"fwVer","prodName","nickname","authReqd",
+    "operUser":{"en","authReqd"}}}`.
+  - `POST http://<ip>/<maj>.<minor>` (e.g. `/v1.7`), `Content-Type: application/json`,
+    body `{"req":"configRead","id":1,"params":{"path":["pix","pixPort","auxPort"]}}`.
+    **JSON members are strictly ordered: `req` must come first** (serialize a struct,
+    not a `json!` map). Max 10 paths. Errors come back as HTTP 200 with `"err"`.
+  - `constantRead` `["dev.pixPorts","dev.macAddr"]` gives the port count and the MAC
+    (`00-1D-2E-…`), so a box found by the sweep has an identity too.
+  - Auth: `?user=…&auth=Base64URL(SHA256(password))`. With an admin password set
+    (`authReqd`), try the oper user if it is enabled with no password; otherwise
+    report "password protected" — Empyrean has no password to send.
+  - Universes a pixel port consumes: `pixPort.startUni[i]`/`startCh[i]`, data pixels
+    `ceil(pixCount/group)`, channels per pixel 3 (RGB) or 4 (RGBW, `pix.colorType`),
+    doubled for `pix.inFormat` "16Bit…". `pix.pixsSpanUni` false: whole pixels per
+    universe (`512 / cpp`, i.e. 170 RGB); true: 512 contiguous channels.
+    Port count is `dev.pixPorts`, doubled when `pix.expand`. Aux ports in
+    "DMX512Out" with `dataSrc` "sACN" claim `auxPort.uni[i]`; `pix.liveIntSrc`
+    "sACN" claims `pix.liveIntUni`. `pix.dataSrc` "Art-Net" means the box ignores sACN.
 
 ## Decisions already made (don't re-ask)
 
-- Both modes supported, mixable per entry (user, 2026-10-19).
-- One list, one field: `output.controllers` stays `Vec<String>`; each entry is
-  classified as empty / IPv4 / MAC / invalid. No config migration, no new UI
-  concept beyond "you may type a MAC here".
-- MAC, not the Advatek nickname, is the identity: it is unique and permanent,
-  and needs no setup on the box. (A replacement box has a new MAC, so swapping a
-  box means editing one entry, exactly as with fixed IPs.)
+- Build zero-config routing by universe, then cut a minor release (Cameron,
+  2026-12-12: "Build it then cut a new minor release").
+- IP entries in `output.controllers` stay as a manual pin (a box Empyrean can't
+  read). Blank lines, MAC entries (V1) and anything else are automatic.
+- V1's MAC-entry routing and "Use as controller N" are removed (obsolete).
 
 ## Design
 
-### Resolution
+### Controller book (`addressing.rs`)
 
-- New module `src-tauri/src/addressing.rs`:
-  - `parse_entry` → `Empty | Ip(Ipv4Addr) | Mac([u8; 6]) | Invalid`. MAC accepts
-    `aa:bb:…`, `aa-bb-…`, `aabb.ccdd.eeff` and bare 12 hex digits, any case.
-  - `AddressBook`: MAC → (IP, when last seen, where from: scan / cache).
-  - Cache persisted next to the config file (`controller-addresses.json`), so a
-    restart sends to the last-known IP immediately instead of waiting on a scan.
-  - Resolver thread (`addressing::spawn`, started beside `sacnwatch::spawn`):
-    runs a controller-only probe (DiscProt + legacy, no sACN listen) whenever the
-    config is in unicast mode and has at least one MAC entry. Every ~5 s while any
-    MAC is unresolved, every ~30 s once all are. Skips a round while a manual scan
-    holds the probe ports.
-  - A manual Test-tab scan also feeds the book.
-  - Any change bumps `SharedState.address_epoch`; the engine folds that into
-    its reconfigure check, so the sender re-plans only when an address actually
-    changes.
-- `SacnSender::configure` takes the book. A MAC entry that resolves → unicast to
-  its IP. **A MAC entry that has never resolved → that controller's universes go
-  multicast** until it is found (12 universes ≈ 3 Mbps flood: harmless, and
-  better than dark spokes). IP entries are never touched by discovery.
-- Sync packets go to every resolved controller IP, plus the sync multicast group
-  if any controller is on fallback.
+- Keyed by MAC (from DiscProt or `constantRead`). Per box: IP, model, nickname,
+  firmware, claimed universes (+ per-port summary), data source, last read OK,
+  last read error. Persisted to `controller-addresses.json` beside the config
+  (versioned schema; the V1 file fails to parse and is replaced).
+- **Routing per universe**: send to every *live* box (read OK within 90 s) that
+  claims it; if none, to the *stale* boxes that last claimed it (a powered-off box
+  keeps its universes until another box takes them); if none, **multicast
+  fallback** (shown loudly in the UI). An IP pin overrides all of this for its
+  controller's spokes. Two boxes claiming a universe both get it (what multicast
+  did) and the UI flags it.
+- A routing change bumps `SharedState.address_epoch`; the engine re-plans.
 
-### Visibility
+### Resolver thread
 
-- `RuntimeStatus.controller_addresses`: per entry — index, entry text, kind,
-  current IP, source (configured / discovered / cached / multicast fallback /
-  invalid / empty), seconds since last seen.
-- Test tab: per-controller address table; found controllers show their MAC with
-  a one-tap "use as controller N" to write it into the list.
-- Settings: the controller textarea says "IP or MAC address, one per line" and
-  flags invalid lines.
-- Scan reconciliation (`found / missing / unexpected`) matches MAC entries by MAC.
+- Runs while unicast is selected. Each round (5 s while any of our universes is
+  unrouted or a box is unread, else 30 s): DiscProt probe → read the config of every
+  new box and re-read known boxes every 30 s (catches edits in Advatek Assistant).
+- **Sweep**: when any of our universes has no live claimant, at most once a minute,
+  `GET /ver` every host of the lighting interface's subnet (from `if-addrs`; only
+  /22 or smaller), 64 at a time, short timeouts. Needs `output.interface` set.
+- HTTP port: 80, overridable with `EMPYREAN_PIXLITE_HTTP_PORT` for the e2e fake.
+
+### Status / UI
+
+- `RuntimeStatus.controller_routing`: boxes (with claimed universe ranges, state,
+  notes), per-spoke destination, unrouted universes, shared universes, pins.
+- Diagnose (formerly Test) tab "Where sACN goes" shows it live. Settings explains
+  that nothing needs entering; flags MAC/junk lines as ignored.
+- Scan reconciliation: a found box is "expected" when it claims any of our
+  universes or matches an IP pin.
 
 ## Plan / steps
 
-1. [x] `addressing.rs`: entry parsing + MAC normalisation + unit tests
-2. [x] Address book + cache file + resolver thread
-3. [x] `SacnSender::configure` uses the book; fallback multicast; tests
-4. [x] Engine reconfigure on `address_epoch`; status publishing
-5. [x] Discovery reconciliation by MAC; manual scan feeds the book
-6. [x] UI: Settings hint/validation (`src/controllerAddress.ts`, mirrored parser
-       with `bun test`), Test tab "Where sACN goes" list + "Use as controller N"
-7. [x] E2E `scripts/addressing-test.ts` against a headless backend and
-       `scripts/fake-pixlite.ts`: the resolver finds a MAC with no manual scan,
-       an unknown MAC sits on fallback, empty/invalid entries are reported, scan
-       reconciliation matches by MAC, the cache file remembers both boxes.
-       Output stays off, so it does not prove packets reach the fake — that is the
-       sender unit tests' job.
-8. [x] README
-9. [ ] **Real E4-S Mk3 validation** — the whole discovery path, this included, has
-       still only met the fake. First time on the rig: put two boxes in by MAC,
-       watch "Where sACN goes", and power-cycle one to see it re-found.
+1. [ ] Plan (this file)
+2. [ ] `pixlite_api.rs`: `/ver`, `constantRead`, `configRead`, claims math, unit tests
+       (JSON fixtures + a local HTTP server)
+3. [ ] Controller book + routing + cache + statuses, unit tests
+4. [ ] Resolver: DiscProt + reads + subnet sweep
+5. [ ] `SacnSender::configure` routes per universe; sync to every unicast IP; tests
+6. [ ] Status/protocol, scan reconciliation by claims
+7. [ ] UI: Diagnose "Where sACN goes", Settings hint, types, fixtures, layout test
+8. [ ] Fake PixLite serves the HTTP API; rewrite `scripts/addressing-test.ts`
+9. [ ] README, merge to master, release v0.20.0
+10. [ ] **Real E4-S Mk3 validation** — never met a real box yet.
 
 ## Findings / gotchas
 
 - Windows drops discovery replies without the inbound UDP firewall rule
-  (49150/49151/5568, `firewall.rs`) — the resolver silently finds nothing without
-  it. The status must say "not found", not pretend.
+  (49150/49151/5568, `firewall.rs`). The status must say "not found", not pretend.
 - Legacy-protocol replies on 49150 are broadcast; two sockets bound to the same
-  port on Windows get ambiguous delivery. That is why the resolver and the manual
-  scan must not probe at the same time.
-
-- **Discovery keyed controllers by source IP**, so two boxes answering from one
-  address collapsed into one entry (seen with the fake, which answers for two
-  boxes from one IP; on a real network it would hide one side of an IP
-  conflict). Now keyed by MAC, falling back to IP.
-- The Settings textarea used to drop blank lines, which silently shifted every
-  later controller's spokes. Interior blank lines are now kept, since position
-  is what assigns spokes; "Use as controller N" pads with blanks.
-- `scripts/testmode-test.ts` had been failing since `ea03565` (arming crossfades
-  for 0.75 s; it asserted the first frames). Fixed in `78d3a51`. Neither e2e
-  script runs in CI.
+  port on Windows get ambiguous delivery. The resolver and a manual scan must not
+  probe at the same time (`probe_lock`).
+- Discovery keys controllers by MAC, falling back to IP (two boxes answering from
+  one address must both show).
+- xLights treats `pixPort` arrays as twice `dev.pixPorts` long when not expanded;
+  the API doc says the array has `dev.pixPorts` entries (doubled when expanded).
+  Only the first `pixPorts × (expand ? 2 : 1)` entries count, whichever is true.
+- `scripts/testmode-test.ts` and `scripts/addressing-test.ts` do not run in CI.
 
 ## Open questions for the user
 
-1. (2026-12-12) Cameron: the "Use as controller N" step is still too manual. Proposed
-   **zero-config routing by universe**: each PixLite Mk3 serves an HTTP JSON API
-   (xLights `src-core/controllers/Pixlite16.cpp`, `GetMK3Config`): `GET /ver` gives the
-   API version, then `POST /<apiVer>` `{"req":"configRead","id":1,"params":{"path":[""]}}`
-   returns `config.pix.dataSrc`, `config.pixPort.startUni[]`, `pixCount[]`,
-   `config.pix.expand`, `config.pix.pixsSpanUni` and `config.auxPort.uni[]`. The boxes
-   already know which universes they want (multicast works today), so Empyrean reads
-   that and unicasts each universe to the box that claims it: no controller list.
-   Find boxes with DiscProt plus a unicast `GET /ver` sweep of the lighting subnet, so
-   discovery doesn't depend on multicast either. Also flag any box whose config doesn't
-   match the geometry, and any universe that no box claims or two boxes claim. Existing IP
-   entries stay as an override. **Recommendation: build it**, awaiting yes.
+(none)
 
 ## Things not to do
 
-- Don't let discovery overwrite or second-guess an IP entry.
+- Don't let discovery overwrite or second-guess an IP pin.
 - Don't wait for a scan before sending at startup — use the cache.
-- Don't go dark on an unresolved MAC; fall back to multicast for that controller.
+- Don't go dark on an unrouted universe; multicast it and say so.
+- Don't write anything to a box. Read-only API calls only (`/ver`, `constantRead`,
+  `configRead`).

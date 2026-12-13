@@ -693,9 +693,9 @@ pub struct SharedState {
     /// Held by whoever is probing the controller-discovery ports (a manual scan
     /// or the address resolver), so two probers never share them.
     pub probe_lock: Mutex<()>,
-    /// MAC -> current IP for controller entries given as MACs (see `addressing`).
-    pub addresses: RwLock<crate::addressing::AddressBook>,
-    /// Bumped when `addresses` changes where sACN should go; the engine re-plans.
+    /// Every PixLite found and the universes it listens to (see `addressing`).
+    pub addresses: RwLock<crate::addressing::ControllerBook>,
+    /// Bumped when where sACN should go changes; the engine re-plans.
     pub address_epoch: AtomicU64,
     pub status: Mutex<RuntimeStatus>,
     pub shutdown: AtomicBool,
@@ -880,7 +880,7 @@ impl SharedState {
             last_discovery: Mutex::new(None),
             discovery_running: AtomicBool::new(false),
             probe_lock: Mutex::new(()),
-            addresses: RwLock::new(crate::addressing::AddressBook::load(
+            addresses: RwLock::new(crate::addressing::ControllerBook::load(
                 &crate::addressing::cache_path(),
             )),
             address_epoch: AtomicU64::new(0),

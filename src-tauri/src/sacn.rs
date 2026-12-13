@@ -23,10 +23,11 @@
 //! stream-termination packets rather than left to the receiver's 2.5 s source-loss
 //! timeout, which would otherwise hold the last frame lit.
 //!
-//! Destinations: multicast mode sends every universe to its 239.255.u.u group.
-//! Unicast mode sends each spoke's universes to the controller entry that owns it
-//! — an IP as written, or a MAC resolved by `addressing`. A MAC not found yet has
-//! its universes multicast meanwhile, so an unresolved box still lights.
+//! Destinations come from `addressing::plan_routes`: multicast mode sends every
+//! universe to its 239.255.u.u group; unicast mode sends each universe to the
+//! box(es) that listen for it (read from the boxes themselves), or to an IP pinned
+//! in the controller list. A universe no box claims is multicast meanwhile, so it
+//! still lights.
 //!
 //! Discovery: while transmitting, the universe list is advertised on the E1.31
 //! discovery universe every 10 s, so sACNView and controller UIs can see this source.
@@ -37,7 +38,7 @@
 //! stride can exceed what the pixels need, leaving reserved universes dark between
 //! spokes to match a controller patch (see `OutputConfig::universe_stride`).
 
-use crate::addressing::{AddressBook, Destination};
+use crate::addressing::{Route, Routes};
 use crate::config::{GeometryConfig, OutputConfig};
 use crate::geometry;
 use std::collections::{HashMap, HashSet};
@@ -82,7 +83,8 @@ struct UniversePlan {
     src_offset: usize,
     /// Number of pixel bytes carried by this universe.
     src_len: usize,
-    unicast: Option<SocketAddrV4>,
+    /// Every box that listens to this universe (usually one).
+    unicast: Vec<SocketAddrV4>,
     multicast: Option<SocketAddrV4>,
     sequence: u8,
 }
@@ -146,8 +148,8 @@ impl SacnSender {
     }
 
     /// (Re)build the socket, packet templates, and destinations. Call on config
-    /// changes and when `book` moves a MAC-addressed controller, not per frame.
-    pub fn configure(&mut self, geo: &GeometryConfig, out: &OutputConfig, book: &AddressBook) {
+    /// changes and when `routes` change (`addressing::plan_routes`), not per frame.
+    pub fn configure(&mut self, geo: &GeometryConfig, out: &OutputConfig, routes: &Routes) {
         let cid = cid_bytes(&out.cid);
         let source_name = pad_source_name(&out.source_name);
 
@@ -157,23 +159,6 @@ impl SacnSender {
         let stride = geometry::universe_stride(geo, out) as u32;
 
         for spoke in 0..geo.spokes {
-            // Destination mode is exclusive. The old UI exposed multicast and
-            // controller IPs independently, which sent every packet twice when
-            // both were configured (same sequence number, wasted wire traffic).
-            // The one exception is a MAC entry not resolved yet: its universes go
-            // multicast *instead of* unicast, never as well as.
-            let destination = if out.multicast {
-                Destination::Fallback
-            } else {
-                geometry::controller_for_spoke(out, spoke)
-                    .map(|entry| crate::addressing::destination(entry, book))
-                    .unwrap_or(Destination::Nowhere)
-            };
-            let unicast = match destination {
-                Destination::Unicast(ip) => Some(SocketAddrV4::new(ip, SACN_PORT)),
-                _ => None,
-            };
-            let to_group = destination == Destination::Fallback;
             for u in 0..ups {
                 let first_pixel = u * ppu;
                 if first_pixel >= geo.pixels_per_spoke {
@@ -181,8 +166,20 @@ impl SacnSender {
                 }
                 let count = ppu.min(geo.pixels_per_spoke - first_pixel);
                 let universe = out.start_universe + (spoke * stride + u) as u16;
-                let multicast =
-                    to_group.then(|| SocketAddrV4::new(multicast_group(universe), SACN_PORT));
+                // Each universe goes one way only: to its boxes, or to its group
+                // (multicast mode, or no box claims it). Never both: that would
+                // send every packet twice.
+                let (unicast, multicast) = match routes.by_universe.get(&universe) {
+                    Some(Route::Unicast(ips)) => (
+                        ips.iter().map(|ip| SocketAddrV4::new(*ip, SACN_PORT)).collect(),
+                        None,
+                    ),
+                    Some(Route::Multicast) => (
+                        Vec::new(),
+                        Some(SocketAddrV4::new(multicast_group(universe), SACN_PORT)),
+                    ),
+                    None => (Vec::new(), None),
+                };
                 plan.push(UniversePlan {
                     universe,
                     packet: build_data_template(
@@ -292,8 +289,11 @@ impl SacnSender {
                     SACN_PORT,
                 ));
             }
-            let mut controller_ips: Vec<SocketAddrV4> =
-                self.plan.iter().filter_map(|p| p.unicast).collect();
+            let mut controller_ips: Vec<SocketAddrV4> = self
+                .plan
+                .iter()
+                .flat_map(|p| p.unicast.iter().copied())
+                .collect();
             controller_ips.sort();
             controller_ips.dedup();
             dests.extend(controller_ips);
@@ -328,7 +328,7 @@ impl SacnSender {
             plan.sequence = plan.sequence.wrapping_add(1);
             plan.packet[SEQ_OFFSET] = plan.sequence;
 
-            for dest in [plan.unicast, plan.multicast].into_iter().flatten() {
+            for dest in plan.unicast.iter().copied().chain(plan.multicast) {
                 match self.socket.send_to(&plan.packet, dest) {
                     Ok(_) => packets += 1,
                     Err(e) => {
@@ -458,7 +458,7 @@ fn terminate_plans(socket: &UdpSocket, plans: &mut [UniversePlan]) -> usize {
             plan.packet[OPTIONS_OFFSET] = OPT_STREAM_TERMINATED;
             plan.sequence = plan.sequence.wrapping_add(1);
             plan.packet[SEQ_OFFSET] = plan.sequence;
-            for dest in [plan.unicast, plan.multicast].into_iter().flatten() {
+            for dest in plan.unicast.iter().copied().chain(plan.multicast) {
                 if socket.send_to(&plan.packet, dest).is_ok() {
                     sent += 1;
                 }
@@ -732,7 +732,7 @@ mod tests {
             packet: build_data_template(&CID, &pad_source_name("x"), 100, 0, 7, 6),
             src_offset: 0,
             src_len: 6,
-            unicast: Some(dest),
+            unicast: vec![dest],
             multicast: None,
             sequence: 41,
         }];
@@ -793,7 +793,7 @@ mod tests {
             ..Default::default()
         };
         let mut s = SacnSender::new().unwrap();
-        s.configure(&geo, &out, &AddressBook::default());
+        s.configure(&geo, &out, &Routes::default());
 
         assert_eq!(s.plan.len(), 64 * 3, "378 px at 170/universe = 3 per spoke");
         let universes: Vec<u16> = s.plan.iter().map(|p| p.universe).collect();
@@ -812,7 +812,7 @@ mod tests {
     fn reconfigure_carries_sequence_numbers_and_drops_dead_universes() {
         let mut s = SacnSender::new().unwrap();
         let (geo, out) = offline(2);
-        s.configure(&geo, &out, &AddressBook::default());
+        s.configure(&geo, &out, &Routes::default());
         assert_eq!(s.plan.len(), 2, "one universe per spoke");
 
         let rgb = vec![0u8; 2 * 4 * 3];
@@ -824,7 +824,7 @@ mod tests {
 
         // Shrink to one spoke: universe 1 survives, universe 2 is retired.
         let (geo, out) = offline(1);
-        s.configure(&geo, &out, &AddressBook::default());
+        s.configure(&geo, &out, &Routes::default());
         assert_eq!(s.plan.len(), 1);
         assert_eq!(s.plan[0].universe, 1);
         assert_eq!(
@@ -848,7 +848,7 @@ mod tests {
             let mut s = SacnSender::new().unwrap();
             let (geo, mut out) = offline(2);
             out.sync_universe = 100; // exercise the sync counter too (no destinations)
-            s.configure(&geo, &out, &AddressBook::default());
+            s.configure(&geo, &out, &Routes::default());
             s.resume_after(last_sent);
             s.send_frame(&vec![0u8; 2 * 4 * 3]);
 
@@ -877,12 +877,12 @@ mod tests {
     fn a_changed_cid_retires_every_universe() {
         let mut s = SacnSender::new().unwrap();
         let (geo, out) = offline(2);
-        s.configure(&geo, &out, &AddressBook::default());
+        s.configure(&geo, &out, &Routes::default());
         s.send_frame(&[0u8; 2 * 4 * 3]);
 
         let (geo, mut out) = offline(2);
         out.cid = "ffffffff-89ab-cdef-0123-456789abcdef".into();
-        s.configure(&geo, &out, &AddressBook::default());
+        s.configure(&geo, &out, &Routes::default());
         // Same universes, but a new identity: sequences start over with the new CID.
         assert_eq!(s.plan.len(), 2);
         assert_eq!(s.plan[0].sequence, 0);
@@ -896,76 +896,106 @@ mod tests {
         assert_ne!(cid_bytes("not-a-uuid"), [0u8; 16]);
     }
 
+    fn routes_for(
+        geo: &GeometryConfig,
+        out: &OutputConfig,
+        book: &crate::addressing::ControllerBook,
+    ) -> Routes {
+        crate::addressing::plan_routes(geo, out, book, 100)
+    }
+
     #[test]
     fn destination_mode_never_duplicates_multicast_and_unicast() {
         let mut sender = SacnSender::new().unwrap();
         let (geo, mut out) = offline(1);
         out.controllers = vec!["127.0.0.1".into()];
+        let book = crate::addressing::ControllerBook::default();
 
         out.multicast = true;
-        sender.configure(&geo, &out, &AddressBook::default());
+        sender.configure(&geo, &out, &routes_for(&geo, &out, &book));
         assert!(sender.plan[0].multicast.is_some());
-        assert!(sender.plan[0].unicast.is_none());
+        assert!(sender.plan[0].unicast.is_empty());
 
         out.multicast = false;
-        sender.configure(&geo, &out, &AddressBook::default());
+        sender.configure(&geo, &out, &routes_for(&geo, &out, &book));
         assert!(sender.plan[0].multicast.is_none());
-        assert!(sender.plan[0].unicast.is_some());
+        assert_eq!(sender.plan[0].unicast.len(), 1);
     }
 
-    const MAC: crate::addressing::Mac = [0x00, 0x50, 0xC2, 0x00, 0x00, 0x02];
+    fn box_read(last_octet: u8, universes: Vec<u16>) -> crate::pixlite_api::BoxRead {
+        crate::pixlite_api::BoxRead {
+            version: crate::pixlite_api::Version {
+                api: "v1.7".into(),
+                user: None,
+                model: "PixLite E4-S Mk3".into(),
+                nickname: String::new(),
+                firmware: String::new(),
+            },
+            mac: [0, 0x1D, 0x2E, 0, 0, last_octet],
+            settings: crate::pixlite_api::Settings {
+                data_source: "sACN".into(),
+                ports: Vec::new(),
+                universes,
+            },
+        }
+    }
 
-    /// Two controllers, one spoke each: an IP entry and a MAC entry.
-    fn mixed() -> (GeometryConfig, OutputConfig) {
+    /// Two spokes, one universe each, unicast, synced.
+    fn unicast_pair() -> (GeometryConfig, OutputConfig) {
         let (geo, mut out) = offline(2);
         out.strings_per_controller = 1;
-        out.controllers = vec!["10.0.0.1".into(), "00:50:c2:00:00:02".into()];
         out.sync_universe = 100;
         (geo, out)
     }
 
     #[test]
-    fn a_resolved_mac_entry_unicasts_to_its_discovered_address() {
+    fn each_universe_goes_to_the_box_that_listens_for_it() {
         let mut sender = SacnSender::new().unwrap();
-        let (geo, out) = mixed();
-        let mut book = AddressBook::default();
-        book.observe(MAC, Ipv4Addr::new(10, 0, 0, 77), 0);
-        sender.configure(&geo, &out, &book);
+        let (geo, out) = unicast_pair();
+        let mut book = crate::addressing::ControllerBook::default();
+        book.read_ok(Ipv4Addr::new(10, 0, 0, 1), &box_read(1, vec![1]), 100);
+        book.read_ok(Ipv4Addr::new(10, 0, 0, 2), &box_read(2, vec![2]), 100);
+        sender.configure(&geo, &out, &routes_for(&geo, &out, &book));
 
         assert_eq!(
             sender.plan[0].unicast,
-            Some(SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), SACN_PORT))
+            vec![SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), SACN_PORT)]
         );
         assert_eq!(
             sender.plan[1].unicast,
-            Some(SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 77), SACN_PORT))
+            vec![SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 2), SACN_PORT)]
         );
         assert!(sender.plan.iter().all(|p| p.multicast.is_none()));
         let (_, sync_dests) = sender.sync.as_ref().unwrap();
-        assert_eq!(
-            sync_dests.len(),
-            2,
-            "sync goes to both controllers, no group"
-        );
+        assert_eq!(sync_dests.len(), 2, "sync goes to both boxes, no group");
     }
 
     #[test]
-    fn an_unresolved_mac_entry_falls_back_to_multicast_for_its_universes_only() {
+    fn a_universe_two_boxes_listen_to_goes_to_both() {
         let mut sender = SacnSender::new().unwrap();
-        let (geo, out) = mixed();
-        sender.configure(&geo, &out, &AddressBook::default());
+        let (geo, out) = unicast_pair();
+        let mut book = crate::addressing::ControllerBook::default();
+        book.read_ok(Ipv4Addr::new(10, 0, 0, 1), &box_read(1, vec![1, 2]), 100);
+        book.read_ok(Ipv4Addr::new(10, 0, 0, 2), &box_read(2, vec![1]), 100);
+        sender.configure(&geo, &out, &routes_for(&geo, &out, &book));
+        assert_eq!(sender.plan[0].unicast.len(), 2);
+        assert_eq!(sender.plan[1].unicast.len(), 1);
+    }
 
-        // The IP entry is untouched by the fallback.
-        assert!(sender.plan[0].unicast.is_some());
+    #[test]
+    fn an_unclaimed_universe_is_multicast_and_only_that_one() {
+        let mut sender = SacnSender::new().unwrap();
+        let (geo, out) = unicast_pair();
+        let mut book = crate::addressing::ControllerBook::default();
+        book.read_ok(Ipv4Addr::new(10, 0, 0, 1), &box_read(1, vec![1]), 100);
+        sender.configure(&geo, &out, &routes_for(&geo, &out, &book));
+
+        assert_eq!(sender.plan[0].unicast.len(), 1);
         assert!(sender.plan[0].multicast.is_none());
-        // The unresolved box still lights: its universe goes to its group.
-        assert!(sender.plan[1].unicast.is_none());
+        assert!(sender.plan[1].unicast.is_empty());
         assert_eq!(
             sender.plan[1].multicast,
-            Some(SocketAddrV4::new(
-                multicast_group(sender.plan[1].universe),
-                SACN_PORT
-            ))
+            Some(SocketAddrV4::new(multicast_group(sender.plan[1].universe), SACN_PORT))
         );
         let (_, sync_dests) = sender.sync.as_ref().unwrap();
         assert!(sync_dests.contains(&SocketAddrV4::new(multicast_group(100), SACN_PORT)));
@@ -973,21 +1003,21 @@ mod tests {
     }
 
     #[test]
-    fn resolving_a_mac_keeps_the_stream_and_its_sequence() {
+    fn finding_a_box_keeps_the_stream_and_its_sequence() {
         let mut sender = SacnSender::new().unwrap();
-        let (geo, out) = mixed();
-        sender.configure(&geo, &out, &AddressBook::default());
+        let (geo, out) = unicast_pair();
+        let mut book = crate::addressing::ControllerBook::default();
+        sender.configure(&geo, &out, &routes_for(&geo, &out, &book));
         sender.streaming = true; // as if frames had gone out
         for p in sender.plan.iter_mut() {
             p.sequence = 42;
         }
 
-        let mut book = AddressBook::default();
-        book.observe(MAC, Ipv4Addr::new(10, 0, 0, 77), 0);
-        sender.configure(&geo, &out, &book);
-        // Same universes, same source: a moved destination is not a new stream.
+        book.read_ok(Ipv4Addr::new(10, 0, 0, 2), &box_read(2, vec![2]), 100);
+        sender.configure(&geo, &out, &routes_for(&geo, &out, &book));
+        // Same universes, same source: a new destination is not a new stream.
         assert_eq!(sender.plan.len(), 2);
         assert!(sender.plan.iter().all(|p| p.sequence == 42));
-        assert!(sender.plan[1].unicast.is_some());
+        assert_eq!(sender.plan[1].unicast.len(), 1);
     }
 }

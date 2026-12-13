@@ -43,24 +43,28 @@ pub fn total_universes(geo: &GeometryConfig, out: &OutputConfig) -> u16 {
 /// spoke's block are skipped, because nothing is sent on them and nothing else
 /// using them is competing with us.
 pub fn universe_list(geo: &GeometryConfig, out: &OutputConfig) -> Vec<u16> {
-    let ppu = out.pixels_per_universe.max(1) as u32;
-    let ups = universes_per_spoke(geo, out) as u32;
-    let stride = universe_stride(geo, out) as u32;
-    let mut universes = Vec::new();
-    for spoke in 0..geo.spokes {
-        for u in 0..ups {
-            if u * ppu >= geo.pixels_per_spoke {
-                break;
-            }
-            universes.push(out.start_universe + (spoke * stride + u) as u16);
-        }
-    }
+    let mut universes: Vec<u16> = (0..geo.spokes)
+        .flat_map(|spoke| spoke_universes(geo, out, spoke))
+        .collect();
     universes.sort_unstable();
     universes.dedup();
     universes
 }
 
-/// The unicast destination (controller IP) for a given spoke, if configured.
+/// The universes one spoke's pixels go out on, ascending. The same layout
+/// `sacn::SacnSender::configure` builds and `universe_list` collects.
+pub fn spoke_universes(geo: &GeometryConfig, out: &OutputConfig, spoke: u32) -> Vec<u16> {
+    let ppu = out.pixels_per_universe.max(1) as u32;
+    let ups = universes_per_spoke(geo, out) as u32;
+    let stride = universe_stride(geo, out) as u32;
+    (0..ups)
+        .take_while(|u| u * ppu < geo.pixels_per_spoke)
+        .map(|u| out.start_universe + (spoke * stride + u) as u16)
+        .collect()
+}
+
+/// The controller-list entry covering a spoke (an IP pins its universes there;
+/// see `addressing`), if there is one.
 pub fn controller_for_spoke(out: &OutputConfig, spoke: u32) -> Option<&str> {
     let idx = (spoke / out.strings_per_controller.max(1)) as usize;
     out.controllers.get(idx).map(|s| s.as_str()).filter(|s| !s.is_empty())
