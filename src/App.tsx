@@ -15,7 +15,7 @@ import Ready from "./Ready";
 import { describeSlowFrame, hitchesNow, slowFrame } from "./frameTiming";
 import { useGate } from "./state";
 import { NowPlayingChip } from "./NowPlaying";
-import { deviceNameUnconfirmed, generateDeviceName } from "./deviceNames";
+import { generateDeviceName } from "./deviceNames";
 import { IDLE_MS, scan, snooze, startSentry, type IdleWindow } from "./windowSentry";
 
 // The patch editor pulls in React Flow; lazy so phones on the play surfaces
@@ -710,20 +710,16 @@ function TopbarMenu({
 }
 
 /** This device's name, as the roster will show it, with a tap-to-rename
- *  dialog. A freshly minted two-word default pulses until it is confirmed or
- *  replaced — the nudge to pick a name, for guests who never see Settings. */
+ *  dialog. No "pick a name" nudge here: the operator console has no use for
+ *  one (the public floor page keeps its own). */
 function NameChip() {
   const { client } = useGate();
   const [name, setName] = useState(() => client.deviceName);
-  const [unconfirmed, setUnconfirmed] = useState(deviceNameUnconfirmed);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(name);
   useEffect(
     () =>
-      client.onDeviceName((next) => {
-        setName(next);
-        setUnconfirmed(false);
-      }),
+      client.onDeviceName(setName),
     [client],
   );
   const commit = (value: string) => {
@@ -733,7 +729,7 @@ function NameChip() {
   return (
     <>
       <button
-        className={`name-chip ${unconfirmed ? "unconfirmed" : ""}`}
+        className="name-chip"
         aria-label={`Your device name is ${name}. Change it`}
         onClick={() => {
           setDraft(name);
@@ -741,16 +737,12 @@ function NameChip() {
         }}
       >
         ☺ {name}
-        {unconfirmed && <span className="name-chip-nudge">pick a name</span>}
       </button>
       {open && (
         <div className="modal-backdrop" onClick={() => setOpen(false)}>
           <div className="modal name-modal" onClick={(e) => e.stopPropagation()}>
-            <h2>Your name on the floor</h2>
-            <p>
-              This is how the operator sees your phone in the roster. Keep the one we
-              made up, roll another, or type your own.
-            </p>
+            <h2>This device's name</h2>
+            <p>How this device shows in the client roster. Roll another or type your own.</p>
             <form
               className="name-form"
               onSubmit={(e) => {

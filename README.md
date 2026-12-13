@@ -177,8 +177,9 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   device that kicks it and keeps it out until unblocked (any admin, not just the
   Gate machine). Devices arrive with a name: a phone that never picked one is
   minted a two-word default ("Dusty Badger", "Sonic Tumbleweed" — playa, festival
-  and nerd flavoured) and its **☺ name chip** in the top bar pulses *pick a name*
-  until it is kept, re-rolled or replaced; the chip stays as the way to rename.
+  and nerd flavoured). On the public floor page its **☺ name chip** pulses *pick a
+  name* until it is kept, re-rolled or replaced; the operator console shows the chip
+  without the nudge. Either way the chip is the way to rename.
   Getting people on in the first place: Settings → Clients can hold the venue's
   **Wi-Fi credentials** (typed in, never discovered), and then ⊕ Connect shows two
   codes well apart under big numbered headings — *1 · Join the Wi-Fi*, *2 · Open
