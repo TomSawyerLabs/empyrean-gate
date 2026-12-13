@@ -434,6 +434,19 @@ impl PioneerClockState {
         }
     }
 
+    /// Whether the room can hear `player`, so its transport events may drive
+    /// the lights. A DJ cueing or prepping the next track on a deck whose
+    /// fader is down is not part of the show. With mixer on-air flags that is
+    /// the deck's own flag; without them (the XDJ-XZ-over-rekordbox path) the
+    /// followed deck stands in, as in `visual_snapshot`. With nothing to go
+    /// on (no deck followed yet, or a mixer-owned clock), every deck counts.
+    pub fn deck_audible(&self, player: u8) -> bool {
+        if self.on_air_observed {
+            return self.decks.get(&player).is_none_or(|deck| deck.on_air);
+        }
+        !(1..32).contains(&self.player) || self.player == player
+    }
+
     pub fn player_label(&self) -> String {
         if self.player == 0 {
             String::new()
@@ -1993,6 +2006,19 @@ fn trigger_pioneer_visual(state: &SharedState, event: PioneerVisualEvent) {
         | PioneerVisualEvent::LoopEnded(player)
         | PioneerVisualEvent::Jump(player) => player,
     };
+    // Fader moves are always the show's business; anything else from a deck
+    // the room cannot hear is the DJ preparing a track in headphones.
+    if !matches!(event, PioneerVisualEvent::OnAirChanged(..))
+        && !state.pioneer_clock.lock().deck_audible(player)
+    {
+        state.push_pioneer_debug(
+            "visual",
+            player,
+            format!("{event:?} ignored: deck off air"),
+            BTreeMap::from([("ignored".into(), "deck off air".into())]),
+        );
+        return;
+    }
     let patch_event = match event {
         PioneerVisualEvent::PlayStarted(_) => DJ_EVENT_PLAY,
         PioneerVisualEvent::CueStarted(_) | PioneerVisualEvent::CuePlayStarted(_) => DJ_EVENT_CUE,
@@ -2826,6 +2852,45 @@ mod tests {
             1,
             "one deck event requests one immediate render"
         );
+    }
+
+    #[test]
+    fn off_air_deck_transport_events_leave_the_lights_alone() {
+        let state = SharedState::new(crate::config::AppConfig::default());
+        let now = Instant::now();
+        {
+            let mut clock = state.pioneer_clock.lock();
+            clock.receive_status(&link_status_state(1, true, 20, true, true, false), now);
+            clock.receive_status(&link_status_state(2, false, 4, false, false, false), now);
+        }
+        for event in [
+            PioneerVisualEvent::CueStarted(2),
+            PioneerVisualEvent::CuePlayStarted(2),
+            PioneerVisualEvent::CueEnded(2),
+            PioneerVisualEvent::PlayStarted(2),
+            PioneerVisualEvent::Jump(2),
+            PioneerVisualEvent::LoopStarted(2),
+        ] {
+            trigger_pioneer_visual(&state, event);
+        }
+        assert!(state.effects.lock().is_empty(), "a deck in headphones lit the gate");
+        assert_eq!(state.pioneer_patch_events.lock().seq, [0; crate::state::DJ_EVENT_COUNT]);
+
+        trigger_pioneer_visual(&state, PioneerVisualEvent::OnAirChanged(2, true));
+        trigger_pioneer_visual(&state, PioneerVisualEvent::Jump(1));
+        assert!(!state.effects.lock().is_empty(), "the on-air deck still drives the gate");
+    }
+
+    #[test]
+    fn without_on_air_flags_only_the_followed_deck_drives_events() {
+        let now = Instant::now();
+        let mut clock = PioneerClockState::default();
+        assert!(clock.deck_audible(2), "nothing followed yet: every deck counts");
+        clock.receive_status(&link_status(1, true, 20), now);
+        clock.receive_beat(&link_beat(1, 120.0, 1), 0, now);
+        assert_eq!(clock.player, 1);
+        assert!(clock.deck_audible(1));
+        assert!(!clock.deck_audible(2));
     }
 
     #[test]

@@ -484,7 +484,10 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   AlphaTheta decks can also drive the clock directly over PRO DJ LINK: Gate is a
   passive UDP listener (never a virtual deck and never a sync-command sender),
   follows the reported tempo master or an explicitly selected player, and retains
-  audio fallback through a deck/network outage. With no CDJs to hand, **Simulated
+  audio fallback through a deck/network outage. Deck events (play, cue, hot cue,
+  loop) light the Gate only from a deck the room can hear: its mixer channel is on
+  air, or, on a setup that reports no on-air flags, it is the followed deck, so a DJ
+  prepping the next track in headphones stays off the lights. With no CDJs to hand, **Simulated
   CDJs** (Settings → Lighting clock) plays a set on two virtual players in-process
   instead of listening to the network (`src-tauri/src/prolink_sim.rs`, the same
   set the playground plays): their status, beat and keepalive packets go through
