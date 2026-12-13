@@ -135,6 +135,11 @@ export class PatchSim {
      */
     setDjLink(f: Float32Array): void;
     /**
+     * Autopilot for drifting knobs: on/off, depth (how far, 1 = as set)
+     * and speed (how fast, 1 = the gate's default pace).
+     */
+    setDrift(enabled: boolean, depth: number, speed: number): void;
+    /**
      * Master hue pull (target in turns, amount 0..1, looseness 0..1).
      */
     setHuePull(target: number, amount: number, loose: number): void;
@@ -335,6 +340,7 @@ export interface InitOutput {
     readonly patchsim_scope: (a: number) => [number, number];
     readonly patchsim_setAudio: (a: number, b: number, c: number, d: number) => void;
     readonly patchsim_setDjLink: (a: number, b: number, c: number) => void;
+    readonly patchsim_setDrift: (a: number, b: number, c: number, d: number) => void;
     readonly patchsim_setHuePull: (a: number, b: number, c: number, d: number) => void;
     readonly patchsim_setImageLoaded: (a: number, b: number, c: number) => void;
     readonly patchsim_setMaster: (a: number, b: number, c: number) => void;

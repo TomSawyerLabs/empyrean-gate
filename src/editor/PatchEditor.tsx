@@ -956,6 +956,47 @@ function useCompact(ref: React.RefObject<HTMLElement | null>): boolean {
   return compact;
 }
 
+/** How far an exposed knob wanders on its own (`PatchExposedParam.drift`). */
+const DRIFTS = [
+  { value: 0, label: "Off" },
+  { value: 0.25, label: "Low" },
+  { value: 0.5, label: "Medium" },
+  { value: 1, label: "High" },
+] as const;
+
+function DriftChoice({
+  value,
+  disabled,
+  onPick,
+}: {
+  value: number;
+  disabled: boolean;
+  onPick: (drift: number) => void;
+}) {
+  // A drift set elsewhere (an agent, a file) shows as the nearest choice.
+  const nearest = DRIFTS.reduce((a, b) => (Math.abs(b.value - value) < Math.abs(a.value - value) ? b : a));
+  return (
+    <div className="drift-choice">
+      <span className="hint">Drifts on its own</span>
+      <div className="browser-views" role="radiogroup" aria-label="Drift">
+        {DRIFTS.map((d) => (
+          <button
+            key={d.label}
+            type="button"
+            role="radio"
+            aria-checked={nearest === d}
+            className={nearest === d ? "active" : ""}
+            disabled={disabled}
+            onClick={() => onPick(d.value)}
+          >
+            {d.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ParamPanel({
   doc,
   nodeId,
@@ -1060,6 +1101,20 @@ function ParamPanel({
           )}
         </div>
         {p.description && <div className="hint patch-param-about">{p.description}</div>}
+        {p.kind === "number" && isExposed(p.name) && (
+          <DriftChoice
+            value={doc.exposed.find((x) => x.node === nodeId && x.param === p.name)?.drift ?? 0}
+            disabled={!canEdit}
+            onPick={(drift) =>
+              onChange((d) => {
+                const x = d.exposed.find((e) => e.node === nodeId && e.param === p.name);
+                if (!x) return;
+                if (drift > 0) x.drift = drift;
+                else delete x.drift;
+              })
+            }
+          />
+        )}
         {wire ? (
           <div className="hint wired-chip">
             wired from {wire.from.node}.{wire.from.port}

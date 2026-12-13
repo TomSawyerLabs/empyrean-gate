@@ -45,7 +45,7 @@ export type PatchOp =
     }
   | { op: "disconnect"; to: PortRef; from?: PortRef }
   | { op: "set_info"; name?: string; description?: string }
-  | { op: "expose"; node: string; param: string; label?: string }
+  | { op: "expose"; node: string; param: string; label?: string; drift?: number }
   | { op: "unexpose"; node: string; param: string };
 
 export const OP_NAMES = [
@@ -220,7 +220,9 @@ function applyOne(doc: PatchDoc, o: PatchOp, place: () => [number, number]) {
     case "expose": {
       node(doc, o.node);
       doc.exposed = doc.exposed.filter((x) => !(x.node === o.node && x.param === o.param));
-      doc.exposed.push({ node: o.node, param: o.param, label: o.label ?? o.param });
+      const drift = o.drift === undefined ? 0 : Number(o.drift);
+      if (!Number.isFinite(drift) || drift < 0 || drift > 1) throw new Error("drift is 0..1");
+      doc.exposed.push({ node: o.node, param: o.param, label: o.label ?? o.param, ...(drift > 0 ? { drift } : {}) });
       return;
     }
     case "unexpose": {

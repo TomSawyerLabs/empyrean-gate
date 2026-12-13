@@ -32,6 +32,7 @@ export const patchsim_scalarValues: (a: number) => [number, number];
 export const patchsim_scope: (a: number) => [number, number];
 export const patchsim_setAudio: (a: number, b: number, c: number, d: number) => void;
 export const patchsim_setDjLink: (a: number, b: number, c: number) => void;
+export const patchsim_setDrift: (a: number, b: number, c: number, d: number) => void;
 export const patchsim_setHuePull: (a: number, b: number, c: number, d: number) => void;
 export const patchsim_setImageLoaded: (a: number, b: number, c: number) => void;
 export const patchsim_setMaster: (a: number, b: number, c: number) => void;

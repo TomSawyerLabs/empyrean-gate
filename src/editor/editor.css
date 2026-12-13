@@ -613,6 +613,14 @@
   line-height: 1.35;
 }
 
+.drift-choice {
+  margin: 4px 0;
+}
+
+.drift-choice .browser-views {
+  margin: 2px 0 0;
+}
+
 .expose-toggle {
   font-size: 11px;
   color: var(--pe-muted, #8a85a8);

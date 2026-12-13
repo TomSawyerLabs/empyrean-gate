@@ -359,6 +359,16 @@ export class PatchSim {
         wasm.patchsim_setDjLink(this.__wbg_ptr, ptr0, len0);
     }
     /**
+     * Autopilot for drifting knobs: on/off, depth (how far, 1 = as set)
+     * and speed (how fast, 1 = the gate's default pace).
+     * @param {boolean} enabled
+     * @param {number} depth
+     * @param {number} speed
+     */
+    setDrift(enabled, depth, speed) {
+        wasm.patchsim_setDrift(this.__wbg_ptr, enabled, depth, speed);
+    }
+    /**
      * Master hue pull (target in turns, amount 0..1, looseness 0..1).
      * @param {number} target
      * @param {number} amount
