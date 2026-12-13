@@ -17,9 +17,9 @@ import GateCanvas from "./GateCanvas";
 import { BrcEventsPanel, DiagnosticsPanel, DjLinkDebugPanel } from "./DebugPanels";
 import { contenders, peerLabel, peerVerdict, universeRange } from "./sacnPeers";
 import { useGate, useThrottled } from "./state";
-import { assignMac, canonicalMac } from "./controllerAddress";
 import type {
-  ControllerAddressStatus,
+  BoxStatus,
+  ControllerRouting,
   DiscoveryResult,
   SpokeSelect,
   TestConfig,
@@ -501,7 +501,7 @@ export default function Diagnose() {
           <div className="control-group">
             <label>
               Spoke (0 – {spokes - 1}) — controller {spokeController + 1}
-              {controllerWhere(spokeController, out.controllers, status?.controller_addresses)}
+              {spokesWhere(refSpoke, refSpoke, status?.controller_routing)}
             </label>
             <Stepper
               value={local.spoke}
@@ -519,8 +519,11 @@ export default function Diagnose() {
               Controller {local.controller + 1} of {controllers} — spokes{" "}
               {local.controller * perController}–
               {Math.min(spokes, (local.controller + 1) * perController) - 1}
-              {controllerWhere(local.controller, out.controllers, status?.controller_addresses) ||
-                " (no address configured)"}
+              {spokesWhere(
+                local.controller * perController,
+                (local.controller + 1) * perController - 1,
+                status?.controller_routing,
+              )}
             </label>
             <Stepper
               value={local.controller}
@@ -703,17 +706,17 @@ function OtherSources() {
   );
 }
 
-/// " at 10.0.0.5", " at 00:50:C2:… (10.0.0.77)" or "" for a controller position.
-function controllerWhere(
-  index: number,
-  controllers: string[],
-  addresses: ControllerAddressStatus[] | undefined,
-): string {
-  const entry = controllers[index]?.trim();
-  if (!entry) return "";
-  const a = addresses?.find((x) => x.index === index);
-  if (a?.kind === "mac") return ` at ${entry} (${a.ip ?? "not found yet"})`;
-  return ` at ${entry}`;
+/// " → 10.0.0.5" or " → 10.0.0.5, multicast …" for a run of spokes, from the
+/// live routing table.
+function spokesWhere(first: number, last: number, routing: ControllerRouting | undefined): string {
+  const routes = routing?.spokes.filter((s) => s.spoke >= first && s.spoke <= last) ?? [];
+  if (routes.length === 0) return "";
+  if (routes.some((r) => r.how === "multicast-mode")) return " → multicast";
+  const parts = [...new Set(routes.flatMap((r) => r.to))];
+  if (routes.some((r) => r.how === "multicast" || r.how === "partly-multicast")) {
+    parts.push("multicast (no box found for part of it yet)");
+  }
+  return parts.length > 0 ? ` → ${parts.join(", ")}` : "";
 }
 
 /// "12 s", "5 min", "26 h".
@@ -723,101 +726,104 @@ function ago(secs: number): string {
   return `${Math.round(secs / 3600)} h`;
 }
 
-const SOURCE_TEXT: Record<ControllerAddressStatus["source"], string> = {
-  configured: "fixed IP",
-  discovered: "found by MAC",
-  cached: "last run's address — not re-confirmed yet",
-  fallback: "not found yet — its spokes are sent multicast meanwhile",
-  invalid: "not an IP or MAC address — nothing is sent",
-  empty: "no address — nothing is sent",
+const STATE_TEXT: Record<BoxStatus["state"], string> = {
+  live: "",
+  stale: "not answering: its universes still go to its last address",
+  reading: "found, reading its settings",
+  unreadable: "cannot read its settings",
+  "not-sacn": "not listening to sACN",
 };
 
-/// Where each controller entry's universes are going right now. MAC entries are
-/// resolved continuously in the background, so this is live, not a scan result.
-function ControllerAddresses() {
+/// Where sACN goes right now: every PixLite found, the universes it is set up to
+/// receive (read from the box itself), and anything not routed. Live, kept
+/// current in the background; not a scan result.
+function WhereSacnGoes() {
   const { config, status } = useGate();
-  const addresses = status?.controller_addresses ?? [];
-  if (!config || addresses.length === 0) return null;
-  const per = Math.max(1, config.output.strings_per_controller);
-  const spokes = config.geometry.spokes;
+  const r = status?.controller_routing;
+  if (!config || !r) return null;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   return (
     <div className="controller-list">
       <h3>Where sACN goes</h3>
-      {config.output.multicast && (
-        <p className="hint">
-          Multicast is selected in Settings → Rig, so these addresses are not in use right now.
+      <p className="hint">
+        {r.unicast
+          ? "Each universe goes straight to the PixLite set up to receive it. Empyrean reads that from the boxes themselves and keeps it current, so there is nothing to enter."
+          : "Multicast is selected in Settings → Rig, so every universe goes to its multicast group. Choose unicast there and each universe goes straight to the PixLite set up to receive it, with nothing to enter."}
+      </p>
+      {r.unicast && r.unrouted_count > 0 && (
+        <p className="warn">
+          No box found yet for {plural(r.unrouted_count, "universe")} ({r.unrouted}). They are sent
+          multicast meanwhile, so they still light.
         </p>
       )}
-      <ul className="controller-grid">
-        {addresses.map((a) => {
-          const first = a.index * per;
-          const last = Math.min(spokes, first + per) - 1;
-          const trouble = a.source === "fallback" || a.source === "invalid" || a.source === "empty";
-          return (
-            <li key={a.index} className="controller-item">
-              <span className="controller-name">
-                {trouble ? "⚠" : "✓"} Controller {a.index + 1}
-                {first <= last ? ` — spokes ${first}–${last}` : ""}
-                {a.ip ? ` → ${a.ip}` : ""}
-              </span>
-              <span className={`universe-range${trouble ? " warn-text" : ""}`}>
-                {[
-                  (a.kind === "mac" || a.kind === "invalid") && a.entry,
-                  SOURCE_TEXT[a.source],
-                  a.seen_secs_ago !== null && `seen ${ago(a.seen_secs_ago)} ago`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      {r.sweep_note && <p className="hint">{r.sweep_note}</p>}
+      {r.shared.map((s) => (
+        <p key={s.universes} className="warn">
+          Universes {s.universes} go to more than one box ({s.boxes.join(", ")}): each is set up to
+          receive them. Fine for mirrored strings; otherwise one box's patch is wrong.
+        </p>
+      ))}
+      {r.pins.map((p) => (
+        <p key={p.index} className={p.answering ? "hint" : "warn"}>
+          Controller {p.index + 1} is pinned to {p.ip} in Settings → Rig
+          {p.answering ? "." : ", and no PixLite there is answering."}
+        </p>
+      ))}
+      {r.ignored_entries.length > 0 && (
+        <p className="hint">
+          Ignored in Settings → Rig → Controllers: {r.ignored_entries.join(", ")}. Only an IP
+          address pins a controller; everything else is automatic now.
+        </p>
+      )}
+      {r.boxes.length > 0 ? (
+        <ul className="controller-grid">
+          {r.boxes.map((b) => {
+            const trouble = b.state !== "live" || b.notes.length > 0 || b.error !== null;
+            return (
+              <li key={b.mac ?? b.ip} className="controller-item">
+                <span className="controller-name">
+                  {trouble ? "⚠" : "✓"} {b.nickname || b.model || "PixLite"} — {b.ip}
+                </span>
+                <span className="universe-range">
+                  {[
+                    b.spokes && `spokes ${b.spokes}`,
+                    b.universes && `universes ${b.universes}`,
+                    b.nickname && b.model,
+                    b.mac,
+                    STATE_TEXT[b.state],
+                    b.seen_secs_ago !== null && `seen ${ago(b.seen_secs_ago)} ago`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+                {b.error && <span className="universe-range warn-text">{b.error}</span>}
+                {b.notes.map((n) => (
+                  <span key={n} className="universe-range warn-text">
+                    {n}
+                  </span>
+                ))}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        r.unicast && (
+          <p className="hint">
+            No PixLite found yet. On Windows, discovery replies need the inbound UDP allow rule
+            from the Authorize button in Settings.
+          </p>
+        )
+      )}
     </div>
-  );
-}
-
-/// Writes a found box's MAC into the controller list at a chosen position — the
-/// "this box is controller 7" step, after identifying it with the one-controller
-/// test pattern.
-function UseAsController({ mac }: { mac: string }) {
-  const { client, config } = useGate();
-  const [index, setIndex] = useState(0);
-  if (!config) return null;
-  const per = Math.max(1, config.output.strings_per_controller);
-  const count = Math.max(1, Math.ceil(config.geometry.spokes / per));
-  return (
-    <span className="universe-range">
-      Use as controller{" "}
-      <select value={index} onChange={(e) => setIndex(Number(e.target.value))}>
-        {Array.from({ length: count }, (_, i) => (
-          <option key={i} value={i}>
-            {i + 1}
-            {config.output.controllers[i]?.trim() ? ` (replaces ${config.output.controllers[i].trim()})` : ""}
-          </option>
-        ))}
-      </select>{" "}
-      <button
-        onClick={() =>
-          client.setConfig({
-            ...config,
-            output: { ...config.output, controllers: assignMac(config.output.controllers, index, mac) },
-          })
-        }
-      >
-        Use
-      </button>
-    </span>
   );
 }
 
 /// Controller discovery. Read-only — vendor probes and passive listening only —
 /// so it needs no arming and is safe to run during a show.
 function Discovery() {
-  const { client, config, status } = useGate();
+  const { client, status } = useGate();
   const [result, setResult] = useState<DiscoveryResult | null>(null);
   const running = status?.discovery_running ?? false;
-  const expected = (config?.output.controllers ?? []).filter((e) => e.trim());
 
   useEffect(
     () =>
@@ -833,12 +839,11 @@ function Discovery() {
       <p className="hint">
         sACN is fire-and-forget: nothing acknowledges a frame, so "output enabled" never
         tells you a controller is listening. This asks the Advatek boxes directly — a
-        broadcast probe for Mk1/Mk2 and a multicast one for Mk3/Mk4 — and compares the
-        answers against the {expected.length} controller{expected.length === 1 ? "" : "s"}{" "}
-        configured in Settings → Rig, by IP or by MAC. It also listens for any other sACN
-        source on the wire.
+        broadcast probe for Mk1/Mk2 and a multicast one for Mk3/Mk4 — reads which
+        universes each one is set up to receive, and checks them against what Empyrean
+        sends. It also listens for any other sACN source on the wire.
       </p>
-      <ControllerAddresses />
+      <WhereSacnGoes />
       <button className="primary" disabled={running} onClick={() => client.discoverControllers()}>
         {running ? "Scanning…" : "Scan for controllers"}
       </button>
@@ -896,7 +901,8 @@ function Discovery() {
                         c.mac,
                         c.temperature_c !== null && `${c.temperature_c.toFixed(1)}°C`,
                         c.protocol,
-                        !c.expected && "not in the controller list",
+                        c.universes && `universes ${c.universes}`,
+                        !c.expected && !c.read_error && "listens to none of the universes Empyrean sends",
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -907,7 +913,11 @@ function Discovery() {
                         static IP that did not take, or a stale DHCP lease.
                       </span>
                     )}
-                    {!c.expected && canonicalMac(c.mac) && <UseAsController mac={c.mac} />}
+                    {c.read_error && (
+                      <span className="universe-range warn-text">
+                        Cannot read its settings: {c.read_error}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -917,7 +927,7 @@ function Discovery() {
           {result.missing.length > 0 && (
             <div className="error-box">
               <strong>
-                No reply from {result.missing.length} configured controller
+                No reply from {result.missing.length} pinned controller
                 {result.missing.length === 1 ? "" : "s"}:
               </strong>{" "}
               {result.missing.join(", ")}. Powered, and on this network? On Windows the

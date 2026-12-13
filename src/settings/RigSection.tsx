@@ -12,7 +12,11 @@ export function OutputPanel({ config }: { config: AppConfig }) {
   const out = config.output;
   const commit = (patch: Partial<AppConfig["output"]>) =>
     client.setConfig({ ...config, output: { ...out, ...patch } });
-  const invalidControllers = out.controllers.filter((c) => entryKind(c) === "invalid");
+  // Only an IP pins a controller; MACs (the old way) and anything else are ignored.
+  const ignoredControllers = out.controllers.filter((c) => {
+    const kind = entryKind(c);
+    return kind === "mac" || kind === "invalid";
+  });
 
   // LED-wire fps ceiling: 800 kbps WS281x, 24 bits/px + ~300 µs reset per frame.
   const pxPerString = config.geometry.pixels_per_spoke;
@@ -117,33 +121,33 @@ export function OutputPanel({ config }: { config: AppConfig }) {
           onClick={() => commit({ multicast: false })}
         >
           Unicast
-          <span>Only the controllers below</span>
+          <span>Straight to each PixLite</span>
         </button>
       </div>
       <p className="hint">
-        Multicast suits an IGMP-snooping switch; unicast keeps lighting traffic off other ports.
+        Multicast suits an IGMP-snooping switch; unicast keeps lighting traffic off other ports
+        and needs no IGMP at all. Unicast finds the PixLites by itself and reads which
+        universes each one is set up to receive, so there is nothing to enter.
       </p>
       <label className="field-col">
         <span>
-          Controllers — IP or MAC address, one per line, in spoke order (controller N
+          Pinned controllers (optional) — an IP per line, in spoke order (controller N
           drives {out.strings_per_controller} spokes, N×{out.strings_per_controller}…N×
           {out.strings_per_controller}+{Math.max(1, out.strings_per_controller) - 1})
         </span>
         <textarea
-          // Remount when the list changes elsewhere (Diagnose's "use as").
+          // Remount when another client changes the list.
           key={out.controllers.join("\n")}
-          rows={6}
+          rows={4}
           defaultValue={out.controllers.join("\n")}
           onBlur={(e) => commit({ controllers: parseControllerList(e.target.value) })}
-          placeholder={"10.0.0.101\n00:50:C2:12:34:56\n…"}
+          placeholder={"Empty: every spoke is routed automatically"}
         />
       </label>
-      {out.multicast && (
-        <p className="hint">Optional in multicast: used for unicast and the Diagnose scan.</p>
-      )}
       <p className="hint">
-        An IP is used as written. A MAC is followed wherever DHCP puts the box and is sent
-        multicast until found. A blank line leaves that controller's spokes unsent.
+        Leave this empty. An IP on line N sends controller N's spokes to that address no
+        matter what, for a box Empyrean cannot read; blank lines are automatic. Diagnose →
+        Where sACN goes shows every box found and what it receives.
       </p>
       <p className="hint">
         Universe map: spoke 0 = {addr(out.start_universe, 1)} → {spokeEnd(0)}, spoke{" "}
@@ -269,14 +273,11 @@ export function OutputPanel({ config }: { config: AppConfig }) {
           receivers without support ignore it.
         </p>
       </details>
-      {invalidControllers.length > 0 && (
+      {ignoredControllers.length > 0 && (
         <p className="warn">
-          Not an IP or MAC address (nothing is sent for these controllers' spokes):{" "}
-          {invalidControllers.join(", ")}
+          Ignored, not an IP address (those controllers' spokes are routed automatically):{" "}
+          {ignoredControllers.join(", ")}
         </p>
-      )}
-      {!out.multicast && out.controllers.every((c) => entryKind(c) === "empty") && (
-        <p className="warn">Unicast is selected but no controllers are configured.</p>
       )}
     </section>
   );

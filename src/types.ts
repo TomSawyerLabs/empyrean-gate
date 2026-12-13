@@ -842,7 +842,7 @@ export interface RuntimeStatus {
   discovery_running: boolean;
   /** Where each `output.controllers` entry's universes go, and how that
    *  address was learned. */
-  controller_addresses: ControllerAddressStatus[];
+  controller_routing: ControllerRouting;
   /** Leader/follower/backup relationship (both roles publish it). */
   peer: PeerStatusInfo;
   diagnostics_path: string;
@@ -1107,22 +1107,77 @@ export interface GameModeStatus {
   ended?: string | null;
 }
 
-// --- controller addressing (mirrors src-tauri/src/addressing.rs) ---
+// --- controller routing (mirrors src-tauri/src/addressing.rs) ---
 
-/** One `output.controllers` entry: an IP used as written, or a MAC found by discovery. */
-export interface ControllerAddressStatus {
-  /** Position in the list; controller N drives spokes N × strings_per_controller …. */
-  index: number;
-  entry: string;
-  kind: "empty" | "ip" | "mac" | "invalid";
-  /** Where its universes are unicast now. */
-  ip: string | null;
-  /** "configured" (an IP entry), "discovered" (heard this run), "cached" (last run's
-   *  answer, not re-confirmed yet), "fallback" (MAC not found: sent multicast meanwhile),
-   *  "invalid", "empty". */
-  source: "configured" | "discovered" | "cached" | "fallback" | "invalid" | "empty";
-  /** Seconds since discovery last heard this MAC. */
+/** One pixel port's claim, read from the box. */
+export interface PortClaim {
+  /** 1-based, as Advatek Assistant numbers them. */
+  port: number;
+  pixels: number;
+  first: number;
+  last: number;
+}
+
+/** A PixLite Empyrean found, and what it is set up to receive. */
+export interface BoxStatus {
+  mac: string | null;
+  ip: string;
+  model: string;
+  nickname: string;
+  firmware: string;
+  /** "live" (read within 90 s), "stale" (not answering; its universes still go to its
+   *  last address unless another box takes them), "reading" (found, not read yet),
+   *  "unreadable" (every read failed), "not-sacn" (set to Art-Net or an aux input). */
+  state: "live" | "stale" | "reading" | "unreadable" | "not-sacn";
+  data_source: string;
+  /** The universes it listens to, e.g. "1–3, 7–9". */
+  universes: string;
+  universe_count: number;
+  /** Our spokes whose universes it listens to, e.g. "0–3". */
+  spokes: string;
+  ports: PortClaim[];
   seen_secs_ago: number | null;
+  error: string | null;
+  /** Mismatches worth a look: wrong pixel counts, nothing of ours. */
+  notes: string[];
+}
+
+export interface SpokeRoute {
+  spoke: number;
+  /** Controller IPs its universes are unicast to. */
+  to: string[];
+  how: "auto" | "pinned" | "multicast" | "partly-multicast" | "multicast-mode";
+}
+
+export interface SharedClaim {
+  universes: string;
+  boxes: string[];
+}
+
+export interface PinStatus {
+  /** Position in `output.controllers`; controller N drives spokes N × strings_per_controller …. */
+  index: number;
+  ip: string;
+  /** A box at that address answered recently. */
+  answering: boolean;
+}
+
+/** Where sACN goes: read from the boxes themselves, no list to maintain. */
+export interface ControllerRouting {
+  /** Unicast is selected, so these routes are in use. */
+  unicast: boolean;
+  boxes: BoxStatus[];
+  spokes: SpokeRoute[];
+  /** Universes we send that no box claims (multicast meanwhile), e.g. "37–48". */
+  unrouted: string;
+  unrouted_count: number;
+  /** Universes more than one box listens to. */
+  shared: SharedClaim[];
+  pins: PinStatus[];
+  /** Controller-list lines that are neither an IP nor blank: ignored. */
+  ignored_entries: string[];
+  /** Why the subnet sweep cannot run, when it would help. */
+  sweep_note: string | null;
 }
 
 // --- controller discovery (mirrors src-tauri/src/discovery.rs) ---
@@ -1140,7 +1195,12 @@ export interface FoundController {
   outputs: number;
   temperature_c: number | null;
   dhcp: boolean | null;
+  /** This rig uses it: it listens to universes Empyrean sends, or an IP pin names it. */
   expected: boolean;
+  /** The universes it is set up to receive, read from the box, e.g. "1–12". */
+  universes: string;
+  /** Why its settings could not be read. */
+  read_error: string | null;
 }
 
 /**

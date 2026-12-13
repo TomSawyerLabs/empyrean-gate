@@ -1,6 +1,7 @@
-// Controller list entries: an IPv4 address used as written, or a MAC address the
-// backend resolves with Advatek discovery. Mirrors `parse_entry` / `parse_mac` in
-// src-tauri/src/addressing.rs, so the UI flags exactly what the backend rejects.
+// Controller list entries. Only an IPv4 address means anything now: it pins that
+// controller's spokes. Everything else is routed automatically from what the
+// PixLites themselves are set up to receive; MAC addresses (v0.17–v0.19) and junk
+// are flagged as ignored. Mirrors `parse_entry` in src-tauri/src/addressing.rs.
 
 export type EntryKind = "empty" | "ip" | "mac" | "invalid";
 
@@ -15,12 +16,6 @@ function macDigits(text: string): string | null {
   return null;
 }
 
-/** Canonical `AA:BB:CC:DD:EE:FF`, the form discovery reports, or null. */
-export function canonicalMac(text: string): string | null {
-  const d = macDigits(text);
-  return d ? d.toUpperCase().match(/../g)!.join(":") : null;
-}
-
 export function entryKind(entry: string): EntryKind {
   const t = entry.trim();
   if (!t) return "empty";
@@ -31,25 +26,11 @@ export function entryKind(entry: string): EntryKind {
 
 /**
  * Text area → controller list. Blank lines in the middle are kept: a controller's
- * position is what assigns its spokes, so an empty line deliberately leaves one
- * controller's spokes without a destination. Trailing blank lines are dropped.
+ * position is what assigns its spokes, so an IP on line 3 must stay on line 3.
+ * Trailing blank lines are dropped.
  */
 export function parseControllerList(text: string): string[] {
   const lines = text.split("\n").map((s) => s.trim());
   while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   return lines;
-}
-
-/**
- * Put `mac` at controller position `index`, padding the list with empty entries
- * as needed. The same box listed anywhere else is cleared, so one box never
- * claims two controllers' spokes.
- */
-export function assignMac(list: string[], index: number, mac: string): string[] {
-  const canonical = canonicalMac(mac) ?? mac;
-  const next = list.map((e) => (canonicalMac(e) === canonical ? "" : e));
-  while (next.length <= index) next.push("");
-  next[index] = canonical;
-  while (next.length > 0 && next[next.length - 1] === "") next.pop();
-  return next;
 }

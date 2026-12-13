@@ -605,15 +605,23 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   the status HUD tells you it's actually transmitting.
   Multicast and controller unicast are exclusive destination modes, so a configured
   receiver never gets duplicate sequence-identical packets.
-- **Controllers by IP or by MAC.** Each line of the unicast controller list is either
-  an IP, used exactly as written, or a MAC address. A MAC entry needs no static IP or
-  DHCP reservation: a background resolver finds the box with Advatek discovery,
-  follows it when its lease moves, and remembers it across restarts
-  (`controller-addresses.json` next to the config) so a restart sends at once. Until
-  a MAC is found, that controller's universes are sent multicast, so its spokes still
-  light. **Diagnose → Controllers on the network** shows where every controller's sACN
-  is going and how that address was learned, and a scanned box can be assigned to a
-  controller position with one tap.
+- **Unicast with nothing to enter.** Every PixLite is already set up with the
+  universes it receives. In unicast mode a background resolver finds the boxes
+  (Advatek discovery, plus a `GET /ver` sweep of the lighting subnet while anything
+  is unrouted, so finding them does not need multicast either), reads each box's
+  settings over the PixLite Mk3 HTTP API (`pixlite_api.rs`; read-only: `/ver`,
+  `constantRead`, `configRead`), and sends every universe straight to the box(es)
+  set up to receive it. No static IPs, DHCP reservations, MACs or spoke order to
+  maintain: a box that moves is followed, a swapped box is read like any other, and
+  edits made in Advatek Assistant are picked up within 30 s. What it learned is kept
+  in `controller-addresses.json` next to the config, so a restart routes at once. A
+  box that stops answering keeps its universes until another box claims them; a
+  universe no box claims is sent multicast so it still lights, and the UI says so.
+  An IP in Settings → Rig → Pinned controllers forces that controller's spokes to that
+  address (for a box Empyrean cannot read, e.g. one with an admin password).
+  **Diagnose → Where sACN goes** shows every box, the universes and spokes it
+  receives, and any mismatch: a port's pixel count that differs from the spokes, a
+  universe two boxes claim, a box set to Art-Net.
 - **A well-behaved sACN source.** The CID (source identity) is generated once and
   persisted, as the spec requires — so restarts and handovers look like the *same*
   source instead of a second one fighting the first in every receiver's merge for
@@ -1015,15 +1023,10 @@ controller's spokes, or auto-cycling.
 frame, so "output enabled" never tells you a PixLite is listening. The tab asks them
 directly: a broadcast probe on UDP 49150 for Mk1/Mk2, the multicast "DiscProt"
 exchange on 49151 for Mk3/Mk4, and a passive listen on the E1.31 discovery group for
-*other* sACN sources. Replies are reconciled against the controller list in Settings → Rig
-into found / missing / unexpected — IP entries by address, MAC entries by MAC. Scanning
-is read-only and safe during a show.
-
-**Assigning boxes.** To use MAC addressing, scan, light one controller's spokes with
-the one-controller selection to see which box is which, and pick **Use as controller
-N** on that box's row. The **Where sACN goes** list then shows each controller's
-current address: a fixed IP, found by MAC, last run's address (not re-confirmed yet),
-or not found (sent multicast meanwhile).
+*other* sACN sources. Each box that answers is read, and the scan lists the universes
+it receives: a box is expected when it receives universes Empyrean sends, unexpected
+when it receives none, and a pinned IP nothing answers at is missing. Scanning is
+read-only and safe during a show.
 
 **Detecting a rival source.** Separately from that one-shot scan, the backend listens
 continuously for other E1.31 sources on the universes we transmit, and compares their
@@ -1062,9 +1065,11 @@ inbound UDP rule alongside the TCP one; the same rule admits PRO DJ LINK on UDP
 50000–50002. A machine authorized before a port joined that rule shows the banner
 again, and one more Authorize click adds it.
 
-`bun scripts/fake-pixlite.ts` stands up a fake Mk3 responder, so discovery can be
-exercised without hardware. `bun scripts/addressing-test.ts` drives a running backend
-and a fake through MAC resolution end to end.
+`bun scripts/fake-pixlite.ts` stands up a fake Mk3 (discovery responder and the
+read-only HTTP API), so discovery and routing can be exercised without hardware.
+`bun scripts/addressing-test.ts` drives a running backend and the fake end to end:
+found, read and routed with nothing entered (run the backend with
+`EMPYREAN_PIXLITE_HTTP_PORT` set to the fake's HTTP port; see the script's header).
 
 ## Live-show guards
 

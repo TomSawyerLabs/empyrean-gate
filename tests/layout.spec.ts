@@ -328,32 +328,61 @@ for (const viewport of VIEWPORTS) {
       ).toEqual([]);
     });
 
-    // The Diagnose tab's "Where sACN goes" list, with every kind of entry and the
-    // longest source text (a MAC on the multicast fallback).
-    test("diagnose tab fits with controller addresses", async ({ page }) => {
-      const clientId = `layout-addresses-${viewport.name}`;
+    // The Diagnose tab's "Where sACN goes" list with every box state, the longest
+    // notes and errors, shared and unrouted universes, a pin and ignored entries.
+    test("diagnose tab fits with controller routing", async ({ page }) => {
+      const clientId = `layout-routing-${viewport.name}`;
       await page.addInitScript(
         (id) => localStorage.setItem("empyrean-client-id", id),
         clientId,
       );
-      const mac = (n: number, ip: string | null, source: string, seen: number | null) => ({
-        index: n,
-        entry: `00:1D:2E:00:00:${(16 + n).toString(16).toUpperCase()}`,
-        kind: "mac",
-        ip,
-        source,
-        seen_secs_ago: seen,
+      const box = (n: number, state: string, extra: Record<string, unknown> = {}) => ({
+        mac: `00:1D:2E:00:00:${(16 + n).toString(16).toUpperCase()}`,
+        ip: `10.255.0.${170 + n}`,
+        model: "PixLite E4-S Mk3",
+        nickname: `Spokes ${n * 4}-${n * 4 + 3}`,
+        firmware: "1.4.2",
+        state,
+        data_source: "sACN",
+        universes: `${n * 24 + 1}–${n * 24 + 3}, ${n * 24 + 7}–${n * 24 + 9}, ${n * 24 + 13}–${n * 24 + 15}, ${n * 24 + 19}–${n * 24 + 21}`,
+        universe_count: 12,
+        spokes: `${n * 4}–${n * 4 + 3}`,
+        ports: [],
+        seen_secs_ago: 12,
+        error: null,
+        notes: [],
+        ...extra,
       });
       await page.request.post(`/mock/status?client=${clientId}`, {
         data: {
-          controller_addresses: [
-            { index: 0, entry: "10.255.0.101", kind: "ip", ip: "10.255.0.101", source: "configured", seen_secs_ago: null },
-            mac(1, "10.255.0.177", "discovered", 12),
-            mac(2, "10.255.0.178", "cached", 86400),
-            mac(3, null, "fallback", null),
-            { index: 4, entry: "", kind: "empty", ip: null, source: "empty", seen_secs_ago: null },
-            { index: 5, entry: "pixlite-6", kind: "invalid", ip: null, source: "invalid", seen_secs_ago: null },
-          ],
+          controller_routing: {
+            unicast: true,
+            boxes: [
+              box(0, "live"),
+              box(1, "stale", { seen_secs_ago: 86400 }),
+              box(2, "live", { notes: ["Port 3 is set to 300 pixels; spokes have 378."] }),
+              box(3, "unreadable", {
+                mac: null,
+                universes: "",
+                universe_count: 0,
+                spokes: "",
+                error:
+                  "password protected: Empyrean has no password to read its settings with (pin its spokes with an IP in Settings instead)",
+              }),
+              box(4, "not-sacn", {
+                data_source: "Art-Net",
+                notes: ["Takes its pixel data from Art-Net, not sACN, so it ignores Empyrean."],
+              }),
+            ],
+            spokes: [],
+            unrouted: "73–75, 79–81, 85–87, 91–93",
+            unrouted_count: 12,
+            shared: [{ universes: "1–3", boxes: ["Spokes 0-3 (10.255.0.170)", "Spokes 4-7 (10.255.0.171)"] }],
+            pins: [{ index: 5, ip: "10.255.0.101", answering: false }],
+            ignored_entries: ["00:1D:2E:00:00:99", "pixlite-6"],
+            sweep_note:
+              "Pick the lighting network's interface in Settings so Empyrean can also look for controllers address by address, without multicast.",
+          },
         },
       });
       await page.goto("/#diagnose");
@@ -364,7 +393,7 @@ for (const viewport of VIEWPORTS) {
       const problems = await overflows(page, false);
       expect(
         problems,
-        `Clipped or overflowing regions with controller addresses at ${viewport.width}x${viewport.height}:\n` +
+        `Clipped or overflowing regions with controller routing at ${viewport.width}x${viewport.height}:\n` +
           problems.map((p) => `  [${p.axis}] ${p.element} — ${p.detail}`).join("\n"),
       ).toEqual([]);
     });
