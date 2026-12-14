@@ -1147,7 +1147,7 @@ impl Gen<'_> {
                 phase = self.p(i, "speed"),
                 sharp = self.p(i, "sharpness"),
                 h = self.p(i, "hue"),
-                hr_or_zero = "0.15",
+                hr_or_zero = self.p(i, "hue_range"),
                 s = self.p(i, "saturation"),
                 b = self.p(i, "brightness"),
             ),
@@ -1340,16 +1340,21 @@ impl Gen<'_> {
                 trail = self.p(i, "trail"),
                 intensity = self.p(i, "intensity"),
             ),
+            // The last twinkle's glints fade out as the next one's fade in
+            // (gate.wgsl's Sparkle layer), so no LED pops on.
             "sparkle" => format!(
                 "    let led = led_cell(c);\n\
                  \x20   let idx = led.x * G.pixels + led.y;\n\
                  \x20   let tw_rate = 4.0 + {twinkle} * 20.0;\n\
-                 \x20   let cell = u32({phase} * tw_rate);\n\
-                 \x20   let rnd = hash01(idx * 2654435761u + cell * 40503u);\n\
-                 \x20   let lit = step(1.0 - {density} * 0.2, rnd);\n\
-                 \x20   let tw = fract({phase} * tw_rate);\n\
-                 \x20   let v = lit * (1.0 - tw) * (1.0 - tw);\n\
-                 \x20   let hue = {h} + rnd * {hr};\n\
+                 \x20   let clock = max({phase} * tw_rate, 0.0);\n\
+                 \x20   let cell = u32(clock);\n\
+                 \x20   let f = fract(clock);\n\
+                 \x20   let rnd0 = hash01(idx * 2654435761u + cell * 40503u);\n\
+                 \x20   let rnd1 = hash01(idx * 2654435761u + (cell + 1u) * 40503u);\n\
+                 \x20   let lit0 = step(1.0 - {density} * 0.2, rnd0);\n\
+                 \x20   let lit1 = step(1.0 - {density} * 0.2, rnd1);\n\
+                 \x20   let v = max(lit0 * (1.0 - f) * (1.0 - f), lit1 * f * f);\n\
+                 \x20   let hue = {h} + mix(rnd0, rnd1, f) * {hr};\n\
                  \x20   return vec4f(hsv2rgb(hue, {sat}, v * {bright}), v);",
                 twinkle = self.p(i, "twinkle"),
                 phase = self.p(i, "speed"),
@@ -1389,11 +1394,18 @@ impl Gen<'_> {
                     bright = self.p(i, "brightness"),
                 )
             }
+            // On the beat it swells over the first 8% and ebbs to 30%, as
+            // gate.wgsl's Breathe layer does, rather than jumping to full.
             "breathe" => format!(
-                "    let env = 0.5 + 0.5 * sin({phase});\n\
+                "    let free = 0.5 + 0.5 * sin({phase});\n\
+                 \x20   let bp = clamp({beat_phase}, 0.0, 1.0);\n\
+                 \x20   let pulse = mix(0.3, 1.0 - bp * 0.7, smoothstep(0.0, 0.08, bp));\n\
+                 \x20   let env = mix(free, pulse, clamp({beat}, 0.0, 1.0));\n\
                  \x20   let v = mix({floor_v}, 1.0, env) * {bright};\n\
                  \x20   return vec4f(vec3f(v), 1.0);",
                 phase = self.p(i, "speed"),
+                beat = self.p(i, "beat"),
+                beat_phase = self.p(i, "beat_phase"),
                 floor_v = self.p(i, "floor"),
                 bright = self.p(i, "brightness"),
             ),
@@ -1552,21 +1564,31 @@ impl Gen<'_> {
                 } else {
                     "c.r01"
                 };
+                // The last launch's tail keeps fading under the next one
+                // (gate.wgsl's Meteors layer), so a launch never wipes it.
                 format!(
                     "    let rate = 0.15 + {tail} * 1.2;\n\
                      \x20   let spoke = led_cell(c).x;\n\
                      \x20   let h0 = hash01(spoke * 4099u);\n\
-                     \x20   let t = {phase} * rate + h0 * 7.0;\n\
+                     \x20   let t = max({phase} * rate + h0 * 7.0, 0.0);\n\
                      \x20   let epoch = u32(t);\n\
                      \x20   let t_ep = fract(t);\n\
-                     \x20   let alive = step(1.0 - (0.1 + {density} * 0.5), hash01(spoke * 31337u + epoch * 269u));\n\
                      \x20   let dir_r = {dir};\n\
-                     \x20   let head = t_ep * 1.3;\n\
-                     \x20   let d = head - dir_r;\n\
                      \x20   let tail_len = 0.08 + {tail} * 0.15;\n\
-                     \x20   let v = alive * exp(-d / tail_len) * step(0.0, d) * step(dir_r, head);\n\
-                     \x20   let hue = {hh} + hash01(spoke * 911u + epoch) * {hr};\n\
-                     \x20   return vec4f(hsv2rgb(hue, {sat}, v * {bright}), v);",
+                     \x20   var rgb = vec3f(0.0);\n\
+                     \x20   var a = 0.0;\n\
+                     \x20   for (var k = 0u; k < 2u; k++) {{\n\
+                     \x20       if k > epoch {{ break; }}\n\
+                     \x20       let e = epoch - k;\n\
+                     \x20       let alive = step(1.0 - (0.1 + {density} * 0.5), hash01(spoke * 31337u + e * 269u));\n\
+                     \x20       let head = (t_ep + f32(k)) * 1.3;\n\
+                     \x20       let d = head - dir_r;\n\
+                     \x20       let v = alive * exp(-d / tail_len) * step(0.0, d) * step(dir_r, head);\n\
+                     \x20       let hue = {hh} + hash01(spoke * 911u + e) * {hr};\n\
+                     \x20       rgb += hsv2rgb(hue, {sat}, v * {bright});\n\
+                     \x20       a += v;\n\
+                     \x20   }}\n\
+                     \x20   return vec4f(rgb, clamp(a, 0.0, 1.0));",
                     tail = self.p(i, "tail"),
                     phase = self.p(i, "speed"),
                     density = self.p(i, "density"),
@@ -1584,10 +1606,12 @@ impl Gen<'_> {
                  \x20   let flow = u + {phase};\n\
                  \x20   let cell = u32(flow);\n\
                  \x20   let f = fract(flow);\n\
-                 \x20   let star = step(1.0 - (0.15 + {density} * 0.2), hash01(cell * 6151u + spoke * 389u));\n\
-                 \x20   let streak = (1.0 - f) * (1.0 - f);\n\
+                 \x20   let threshold = 1.0 - (0.15 + {density} * 0.2);\n\
+                 \x20   let star0 = step(threshold, hash01(cell * 6151u + spoke * 389u));\n\
+                 \x20   let star1 = step(threshold, hash01((cell + 1u) * 6151u + spoke * 389u));\n\
+                 \x20   let streak = max(star0 * (1.0 - f) * (1.0 - f), star1 * f * f);\n\
                  \x20   let persp = 0.35 + (1.0 - c.r01) * 0.65;\n\
-                 \x20   let v = star * streak * persp;\n\
+                 \x20   let v = streak * persp;\n\
                  \x20   let hue = {h} + hash01(cell * 127u) * {hr};\n\
                  \x20   return vec4f(hsv2rgb(hue, {sat} * 0.6, v * {bright}), v);",
                 density = self.p(i, "density"),

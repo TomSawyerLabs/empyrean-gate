@@ -2111,7 +2111,7 @@ pub const TYPES: &[NodeType] = &[
         label: "Spiral",
         category: Category::Generator,
         group: Group::Patterns,
-        description: "Spiral arms turning around the centre: Twist curls them with radius and Speed spins them (negative reverses). The hue shifts slightly toward the rim.",
+        description: "Spiral arms turning around the centre: Twist curls them with radius and Speed spins them (negative reverses). The hue shifts by Hue range toward the rim.",
         inputs: &[],
         outputs: COLOR_OUT,
         params: &[
@@ -2141,6 +2141,14 @@ pub const TYPES: &[NodeType] = &[
                 "Narrows the arms (0 = wide soft arms).",
             ),
             HUE,
+            num(
+                "hue_range",
+                "Hue range",
+                0.0,
+                1.0,
+                0.15,
+                "Hue shift from the centre to the rim, in turns.",
+            ),
             SATURATION,
             BRIGHTNESS,
         ],
@@ -2397,7 +2405,7 @@ pub const TYPES: &[NodeType] = &[
         label: "Sparkle",
         category: Category::Generator,
         group: Group::Patterns,
-        description: "Glitter: random LEDs flash and fade, each LED re-rolling its chance every twinkle; hues spread by Hue range. Each glint fills one LED's cell, and Transform moves the cells (zoom in and a glint covers several LEDs).",
+        description: "Glitter: random LEDs glint and fade, each LED re-rolling its chance every twinkle (the next twinkle's glints fade in as the last ones fade out, so none pops on); hues spread by Hue range. Each glint fills one LED's cell, and Transform moves the cells (zoom in and a glint covers several LEDs).",
         inputs: &[],
         outputs: COLOR_OUT,
         params: &[
@@ -2480,7 +2488,7 @@ pub const TYPES: &[NodeType] = &[
         label: "Breathe",
         category: Category::Generator,
         group: Group::Patterns,
-        description: "The whole array pulsing slowly in white between Depth floor and full brightness. It is uncoloured: Multiply-blend it over a pattern to make that pattern breathe.",
+        description: "The whole array pulsing slowly in white between Depth floor and full brightness, freely or on the beat (Follow the beat). It is uncoloured: Multiply-blend it over a pattern to make that pattern breathe.",
         inputs: &[],
         outputs: COLOR_OUT,
         params: &[
@@ -2499,6 +2507,23 @@ pub const TYPES: &[NodeType] = &[
                 1.0,
                 0.3,
                 "Brightness at the bottom of each breath, as a fraction of the top.",
+            ),
+            num(
+                "beat",
+                "Follow the beat",
+                0.0,
+                1.0,
+                0.0,
+                "0 breathes freely at Speed; 1 swells on every beat instead (wire audio `beat_phase` into Beat phase); between, a mix of the two.",
+            ),
+            // Wire audio.beat_phase in here to breathe on the beat.
+            num(
+                "beat_phase",
+                "Beat phase",
+                0.0,
+                1.0,
+                0.0,
+                "Where in the beat it is, 0..1 (wire audio `beat_phase` in): a swell over the first 8% of the beat, then an ebb to 30%.",
             ),
             BRIGHTNESS,
         ],
@@ -2833,7 +2858,7 @@ pub const TYPES: &[NodeType] = &[
         label: "Meteors",
         category: Category::Generator,
         group: Group::Patterns,
-        description: "Meteors shooting along random spokes with fading tails, each spoke launching at random times.",
+        description: "Meteors shooting along random spokes with fading tails, each spoke launching at random times; a tail keeps fading after the next launch, so none vanishes at once.",
         inputs: &[],
         outputs: COLOR_OUT,
         params: &[
@@ -2878,7 +2903,7 @@ pub const TYPES: &[NodeType] = &[
         label: "Warp",
         category: Category::Generator,
         group: Group::Patterns,
-        description: "A hyperspace starfield: short star streaks rushing outward along the spokes, brighter toward the rim. Colours stay pale (saturation × 0.6).",
+        description: "A hyperspace starfield: short star streaks rushing outward along the spokes, brighter toward the rim, each fading in before it streaks past. Colours stay pale (saturation × 0.6).",
         inputs: &[],
         outputs: COLOR_OUT,
         params: &[
