@@ -19,7 +19,11 @@ const bundle = join(here, "cli", ".thumbnails.mjs");
 const target = join(here, "src", "editor", "thumbs.gen.ts");
 
 function run(cmd: string, args: string[], cwd: string) {
-  const r = spawnSync(cmd, args, { cwd, stdio: "inherit", shell: process.platform === "win32" });
+  // Windows needs a shell to find npm.cmd, and a shell splits arguments on
+  // spaces ("Personal Projects"), so quote them there.
+  const shell = process.platform === "win32";
+  const quoted = shell ? args.map((a) => (/[\s"^&|<>]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)) : args;
+  const r = spawnSync(cmd, quoted, { cwd, stdio: "inherit", shell });
   if (r.status !== 0) {
     console.error(`${cmd} ${args.join(" ")} failed`);
     process.exit(r.status ?? 1);
