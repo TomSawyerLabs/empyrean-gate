@@ -452,7 +452,13 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   threshold). The Claude API key is set in Settings → Access → AI on the
   Gate machine and kept in its own file beside `config.json`, so it never
   travels with the config, snapshots or reports; that panel also caps the
-  cost per request and per night. See `plans/live-patches-and-ai.md`.
+  cost per request and per night. The drawer's **🎤** records a request and
+  the Gate machine writes it into the field (transcribe.cpp with Parakeet
+  English on the CPU, Silero to cut silence; the 730 MB model downloads to
+  `speech-models/` beside `config.json` on first use). Browsers open the mic
+  only on HTTPS pages or on the Gate machine itself, so on a phone over the
+  plain LAN address the keyboard's own dictation mic does that job. See
+  `plans/live-patches-and-ai.md`.
 - **Legacy RGB archive**: open individual Uprising `.eg.data` RGB recordings or
   index an entire `Uprising-Data` checkout. Playback streams one 64×378 frame at a
   time from disk, supports seeking, looping, and variable playback speed, and keeps

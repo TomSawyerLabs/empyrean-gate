@@ -1733,6 +1733,8 @@ fn requires_admin(msg: &ClientMsg) -> bool {
         | M::AgentUndo { .. }
         | M::AgentClose { .. }
         | M::AgentList
+        | M::SpeechPrepare
+        | M::Transcribe { .. }
         | M::LightReport => true,
         // Stopping your own video is cleanup; force-stopping someone else's is
         // an operator action.
@@ -3092,7 +3094,26 @@ async fn handle_msg(
             }
         }
         ClientMsg::AgentList => {
-            let _ = send_json(tx, &state.agents.message()).await;
+            let _ = send_json(tx, &crate::agent::session::message(state)).await;
+        }
+        ClientMsg::SpeechPrepare => crate::speech::Speech::prepare(state),
+        ClientMsg::Transcribe { id, pcm } => {
+            let result = match (state.speech.engine(), crate::speech::decode_clip(&pcm)) {
+                (_, Err(e)) => Err(e),
+                (None, Ok(_)) => {
+                    crate::speech::Speech::prepare(state);
+                    Err("Voice is still getting ready on the Gate machine; try again in a moment.".to_string())
+                }
+                (Some(engine), Ok(samples)) => tokio::task::spawn_blocking(move || engine.transcribe(&samples))
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r),
+            };
+            let (text, error) = match result {
+                Ok(text) => (Some(text), None),
+                Err(e) => (None, Some(e)),
+            };
+            let _ = send_json(tx, &ServerMsg::Transcript { id, text, error }).await;
         }
         ClientMsg::SetAiKey { key } => {
             if !require_local_operator(tx, addr, "Setting the Claude API key").await {

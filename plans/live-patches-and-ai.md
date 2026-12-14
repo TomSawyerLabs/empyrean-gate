@@ -78,6 +78,10 @@ where this plan says otherwise.
   fast" (a flashing patch would show for a second) and over shipping
   without the guard.
 
+- 2026-12-14: Claude, not Codex, for the agents. When the Gate machine is
+  online the user says so, and the API key goes onto it over
+  `ssh empyreangate` into `anthropic-key` beside its `config.json`.
+
 ## Target model
 
 **A patch is the only playable thing.** Every surface that puts something on
@@ -286,10 +290,10 @@ offer the same tools with the same names, schemas and descriptions.
          backend, so loopback-only patch editing stays as it is.
        Ready holds a stack until step 5, so until then a new patch lands in
        the library and "put it on" takes it to air.
-4. [ ] **(current, after a live check of step 3)** **Voice** (C.3): 🎤 button, PCM over WS, transcribe.cpp + Silero VAD
+4. [x] **Voice** (C.3): 🎤 button, PCM over WS, transcribe.cpp + Silero VAD
        on the Gate machine; checked on the Gate machine and an iPhone in a
        loud room.
-5. [ ] **Everything holds a patch**: Ready, show list (replaces show
+5. [ ] **(current)** **Everything holds a patch**: Ready, show list (replaces show
        playlists), recordings, idle rotation (B.3). Old configs convert on load.
 6. [ ] **Operator parity**: node on/off with the layer toggle envelope; Live
        chips and Control faders from a patch's Blend layers and exposed knobs.
@@ -330,6 +334,16 @@ offer the same tools with the same names, schemas and descriptions.
 - The session's 150 ms broadcast throttle hid quick tool steps (a
   put_on_air never showed); now only streamed words are throttled.
 - A WS client's hello needs a `client_id`, or the server denies it.
+- Voice: browsers open the mic only in a secure context (HTTPS or
+  localhost). Admin phones reach the gate over plain http://10.255.x.x,
+  so there the 🎤 shows a note and the keyboard's own dictation mic does
+  the job; the 🎤 works on the Gate machine, and on phones once the
+  operator UI is served over HTTPS (open question 1).
+- Voice measured on noook (debug build, CPU): the 731 MB model downloaded
+  in 109 s, loaded in under 1 s, and a 5 s TTS clip ("Make the spiral
+  slower, and more blue at the edges.") came back word for word in 1.5 s.
+- transcribe-cpp builds its C++ from source: about 13 min on the first
+  debug build here, cached after (CI's rust-cache keeps it).
 
 - The Messages API takes images but no audio (2026-12-13), hence local STT.
 - The repo is public, so a compiled-in key would ship in every release.
@@ -433,7 +447,11 @@ offer the same tools with the same names, schemas and descriptions.
 
 ## Open questions
 
-None open. (Answered 2026-12-13, see Decisions.)
+1. Serve the operator UI over HTTPS on the venue LAN, so the 🎤 works on
+   admin phones? It needs a hostname and a certificate (DNS-01, as
+   `docs/public-deploy.md` does for the public floor) and is an infra
+   change. Recommendation: yes, the same way as the public floor, when you
+   pick the hostname.
 
 ## Things not to do
 

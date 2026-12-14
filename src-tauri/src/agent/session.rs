@@ -300,13 +300,21 @@ impl Agents {
             .get_or_insert_with(|| super::key::load(&super::key::dir()).ok().flatten().is_some())
     }
 
-    pub fn message(&self) -> ServerMsg {
-        ServerMsg::Agents { sessions: self.infos(), key_set: self.key_set(), spent_tonight_usd: self.spent_tonight() }
+}
+
+/// The agents' state for the screens, voice included.
+pub fn message(state: &SharedState) -> ServerMsg {
+    let agents = &state.agents;
+    ServerMsg::Agents {
+        sessions: agents.infos(),
+        key_set: agents.key_set(),
+        spent_tonight_usd: agents.spent_tonight(),
+        speech: state.speech.status(),
     }
 }
 
 fn broadcast(state: &SharedState) {
-    let _ = state.events.send(state.agents.message());
+    let _ = state.events.send(message(state));
 }
 
 fn push_line(info: &mut AgentInfo, who: &str, text: &str) {

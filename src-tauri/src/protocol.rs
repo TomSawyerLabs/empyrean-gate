@@ -346,6 +346,16 @@ pub enum ClientMsg {
         #[serde(default)]
         key: Option<String>,
     },
+    /// Get voice input ready: download the speech model on first use (about
+    /// 730 MB) and load it. Admin connections.
+    SpeechPrepare,
+    /// Turn a recording into text, answered with `ServerMsg::Transcript`.
+    /// `pcm` is base64 of 16 kHz mono 16-bit little-endian samples, at most
+    /// a minute. Admin connections.
+    Transcribe {
+        id: u32,
+        pcm: String,
+    },
     /// Play an EXPOSED param of the ACTIVE patch. Unlike the editing messages
     /// this is open to every client — it's the phone-facing play surface —
     /// and it never rebuilds the pipeline. Persisted to the patch file.
@@ -614,6 +624,14 @@ pub enum ServerMsg {
         key_set: bool,
         /// What the agents have spent tonight, in US dollars.
         spent_tonight_usd: f64,
+        /// Where voice input stands.
+        speech: crate::speech::SpeechStatus,
+    },
+    /// Reply to `Transcribe`: the words, or why there are none.
+    Transcript {
+        id: u32,
+        text: Option<String>,
+        error: Option<String>,
     },
     /// An exposed param of the active patch changed (broadcast, so every play
     /// surface and the editor stay in sync without re-shipping the graph).

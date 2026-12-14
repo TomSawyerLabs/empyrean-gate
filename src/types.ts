@@ -1313,10 +1313,20 @@ export type ServerMsg =
   | { type: "patch"; patch: PatchDoc }
   | { type: "patch_forked"; patch: PatchDoc; source: string }
   | { type: "patch_param_changed"; node: string; param: string; value: number }
-  | { type: "agents"; sessions: AgentInfo[]; key_set: boolean; spent_tonight_usd: number }
+  | { type: "agents"; sessions: AgentInfo[]; key_set: boolean; spent_tonight_usd: number; speech: SpeechStatus }
+  | { type: "transcript"; id: number; text: string | null; error: string | null }
   | { type: "discovery"; result: DiscoveryResult }
   | { type: "public_state"; state: PublicSnapshot }
   | { type: "unlocked"; name: string; perks: string[] };
+
+/** Where voice input stands on the Gate machine (`speech` in the backend). */
+export type SpeechStatus =
+  | { state: "not_downloaded" }
+  | { state: "downloading"; done: number; total: number }
+  | { state: "downloaded" }
+  | { state: "loading" }
+  | { state: "ready" }
+  | { state: "failed"; message: string };
 
 /** One AI agent session (see `agent::session` in the backend). */
 export interface AgentInfo {

@@ -557,6 +557,15 @@ export class GateClient {
   agentList() {
     this.send({ type: "agent_list" });
   }
+  /** Get voice input ready on the Gate machine (downloads its model once). */
+  speechPrepare() {
+    this.send({ type: "speech_prepare" });
+  }
+  /** Turn a recording (base64 16 kHz 16-bit LE) into text, answered with
+   *  `transcript` carrying the same `id`. */
+  transcribe(id: number, pcm: string) {
+    this.send({ type: "transcribe", id, pcm });
+  }
   /** Store (or with `null`, remove) the Claude API key. Gate machine only;
    *  the key never comes back. */
   setAiKey(key: string | null) {

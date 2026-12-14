@@ -1062,6 +1062,7 @@ const server = Bun.serve({
               type: "agents",
               key_set: true,
               spent_tonight_usd: 3.41,
+              speech: { state: "ready" },
               sessions: [
                 {
                   id: 1,

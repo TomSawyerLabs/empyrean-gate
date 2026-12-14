@@ -660,6 +660,8 @@ pub struct SharedState {
     pub audition_landed: Mutex<Option<(u64, Option<String>)>>,
     /// The crew's AI agent sessions (`agent::session`).
     pub agents: crate::agent::session::Agents,
+    /// Speech to text for the agents' mic (`speech`).
+    pub speech: crate::speech::Speech,
     /// Explicit renderer changes bump this so the engine can snapshot the
     /// outgoing bus before applying the new layer stack or patch.
     pub render_transition_epoch: AtomicU64,
@@ -880,6 +882,7 @@ impl SharedState {
             audition: Mutex::new(None),
             audition_landed: Mutex::new(None),
             agents: Default::default(),
+            speech: Default::default(),
             render_transition_epoch: AtomicU64::new(0),
             ready_take_epoch: AtomicU64::new(0),
             transition_min_secs: AtomicU32::new(0),

@@ -37,6 +37,7 @@ pub mod sacn;
 pub mod sacnwatch;
 pub mod server;
 pub mod session;
+pub mod speech;
 pub mod startup;
 pub mod state;
 pub mod taskbar;

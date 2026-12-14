@@ -7427,6 +7427,29 @@ button.hue-swatch-button[aria-expanded="true"] {
   outline: 2px solid var(--accent2);
   outline-offset: 1px;
 }
+.agents-send {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.agents-send > .primary {
+  flex: 1;
+}
+.agents-mic {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  font-size: 18px;
+}
+.agents-mic.recording {
+  border-color: var(--danger);
+  color: var(--danger);
+  box-shadow: 0 0 0 calc(var(--level, 0) * 10px) rgba(255, 80, 110, 0.35);
+}
+.agents-mic-note {
+  flex-basis: 100%;
+}
 .agents-list {
   list-style: none;
   margin: 12px 0 0;
