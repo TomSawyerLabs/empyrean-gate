@@ -18,6 +18,7 @@ pub mod drift;
 pub mod effects;
 pub mod eval;
 pub mod flatten;
+pub mod layers;
 pub mod links;
 pub mod migrate;
 pub mod presets;
