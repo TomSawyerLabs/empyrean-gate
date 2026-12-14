@@ -127,6 +127,8 @@ const NODE_ICONS: Record<string, Icon> = {
   lfo: [sine(2, 22, 12, 7, 1.5)],
   envelope: [poly(2, 20, 7, 4, 11, 11, 17, 11, 22, 20)],
   sequence: [rect(3, 13, 4, 7), rect(10, 6, 4, 14), rect(17, 10, 4, 10)],
+  // Three outputs, one lit, one going out, one dark, and the swap between them.
+  autopilot: [dot(5, 16, 2.6), circle(12, 16, 2.6), dot(12, 16, 1.2), circle(19, 16, 2.6), p("M5 10c0-6 14-6 14 0"), poly(16.5, 8, 19, 10.5, 21.5, 8)],
   random: [rect(3, 3, 18, 18, 3), dot(8, 8, 1.5), dot(16, 8, 1.5), dot(12, 12, 1.5), dot(8, 16, 1.5), dot(16, 16, 1.5)],
 
   // -- Events

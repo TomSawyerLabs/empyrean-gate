@@ -190,7 +190,8 @@ export function agentGuide(core: PatchCore, options: GuideOptions = {}): string 
     "- `exposed[]`: knobs promoted to the gate's Control surface (phones on the dance floor can play them). " +
       "An exposed number knob can also `drift` (0..1): while nobody plays it, the gate's autopilot walks it " +
       "slowly around its set value (a rate never stalls or reverses; a whole-number param steps), so the " +
-      "patch keeps evolving for hours. Give a patch meant to run unattended two to four drifting knobs.",
+      "patch keeps evolving for hours. Give a patch meant to run unattended two to four drifting knobs, " +
+      "and an `autopilot` node on its Blend layer opacities to bring layers in and out one at a time.",
     "- A Still image or Clip node carries its picture in `media` (a data URL); a Sub-patch node its document in `sub`; " +
       "a Code node its ports and body in `code`.",
     `- Limits: at most ${limits.maxNodes} nodes and ${limits.maxEdges} edges.`,
