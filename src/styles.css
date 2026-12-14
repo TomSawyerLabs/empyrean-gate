@@ -4865,6 +4865,15 @@ button:disabled {
   .topbar > .ghost.why-dark-btn .why-dark-short {
     display: inline;
   }
+  /* Agents survive too, icon only: asking for a change from a phone in the
+     crowd is what they are for. */
+  .topbar > .ghost.agents-chip {
+    display: inline-flex;
+    padding: 6px 10px;
+  }
+  .topbar > .ghost.agents-chip .btn-label {
+    display: none;
+  }
   /* Seven tabs across a phone wrapped onto two 42px rows and still cropped their
      own labels. They move into the corner menu; the row they cost goes back to
      the array. */
@@ -7096,7 +7105,8 @@ button.hue-swatch-button[aria-expanded="true"] {
 
 /* The Patch tab's Submissions drawer (PatchSubmissions.tsx): the playground's
    queue, beside the editor. */
-.submissions-drawer {
+.submissions-drawer,
+.side-drawer {
   position: fixed;
   top: 0;
   right: 0;
@@ -7111,13 +7121,15 @@ button.hue-swatch-button[aria-expanded="true"] {
   box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
 }
 
-.submissions-drawer header {
+.submissions-drawer header,
+.side-drawer header {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.submissions-drawer header h2 {
+.submissions-drawer header h2,
+.side-drawer header h2 {
   flex: 1;
   margin: 0;
 }
@@ -7360,4 +7372,117 @@ button.hue-swatch-button[aria-expanded="true"] {
   .why-dark-link > button { grid-column: 2; }
   .why-dark-events li { grid-template-columns: 22px minmax(0, 1fr); }
   .why-dark-events li > :last-child { grid-column: 2; }
+}
+
+/* The AI agents' drawer (Agents.tsx). */
+.agents-chip {
+  position: relative;
+}
+.agents-chip.busy {
+  color: var(--accent2);
+}
+.agents-badge {
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent2);
+  color: #0b0918;
+  font-size: 0.8em;
+  font-weight: 700;
+}
+.agents-spend {
+  color: var(--muted);
+  margin: 4px 0 8px;
+}
+.agents-compose {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+.agents-compose .segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.agents-compose .segmented button {
+  min-height: 36px;
+  padding: 0 12px;
+}
+.agents-compose .segmented button.active {
+  border-color: var(--accent2);
+  color: var(--accent2);
+}
+.agents-ask textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #2a2445;
+  background: var(--panel);
+  color: inherit;
+}
+.agents-ask textarea[data-focused] {
+  outline: 2px solid var(--accent2);
+  outline-offset: 1px;
+}
+.agents-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.agents-list > li {
+  padding: 10px 12px;
+  border: 1px solid #2a2445;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.agents-list > li.chosen {
+  border-color: var(--accent2);
+}
+.agent-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.agent-head span {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.agent-state.busy {
+  color: var(--accent2);
+}
+.agent-last {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  max-height: 9em;
+  overflow: auto;
+}
+.agent-transcript {
+  margin: 6px 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.9em;
+  white-space: pre-wrap;
+}
+.ai-panel .field-col > label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ai-panel .field-col input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ai-panel .number-group {
+  display: flex;
+  gap: 4px;
+}
+.ai-panel .number-group button {
+  min-width: 36px;
+  min-height: 36px;
 }

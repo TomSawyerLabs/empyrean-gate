@@ -351,6 +351,24 @@ for (const viewport of VIEWPORTS) {
       ).toEqual([]);
     });
 
+    // The Agents drawer with a busy agent's long reply, an idle one and a
+    // transcript open.
+    test("agents drawer fits", async ({ page }) => {
+      await page.goto("/#live");
+      await expect(page.locator('.app[data-connected="yes"]')).toBeAttached();
+      await page.locator(".agents-chip").click();
+      await expect(page.locator(".agents-drawer")).toBeVisible();
+      await page.locator(".agents-drawer details summary").first().click();
+      await page.waitForTimeout(250);
+
+      const problems = await overflows(page, false);
+      expect(
+        problems,
+        `Clipped or overflowing regions in the Agents drawer at ${viewport.width}x${viewport.height}:\n` +
+          problems.map((p) => `  [${p.axis}] ${p.element} — ${p.detail}`).join("\n"),
+      ).toEqual([]);
+    });
+
     // The Diagnose tab's "Where sACN goes" list with every box state, the longest
     // notes and errors, shared and unrouted universes, a pin and ignored entries.
     test("diagnose tab fits with controller routing", async ({ page }) => {

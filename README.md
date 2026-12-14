@@ -43,7 +43,7 @@ self-updates.
 **Settings** is four sections, chosen by the chips at its top and each reachable by
 link: **Rig** (sACN output, geometry, redundancy), **Sound** (audio sources, the
 lighting clock, live DJ LINK tracks), **Access** (clients and join tokens, the public
-floor, submissions) and **System** (updates, this device). `#settings/rig` and so on
+floor, submissions, AI) and **System** (updates, this device). `#settings/rig` and so on
 open one directly; otherwise Settings reopens on the last section used. Rarely
 touched fields sit behind an **Advanced** disclosure in their panel. The full layer
 stack editor lives on **Control** (`#control/layers`, or **Full editor →** in any
@@ -441,6 +441,18 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   submission as a new patch credited to its sender, Used / Decline take it
   out of the queue. Slated to replace the layer stack once all pattern
   kinds are ported — see `plans/node-graph.md`.
+- **AI agents**: the ✦ Agents chip in the top bar (admins, phones included)
+  opens a drawer where you tell an agent what to change ("slower, and more
+  blue at the edges"). Agents run in the backend on Claude, with the same
+  patch tools as the playground: each works on one patch, and its first
+  change to the crew's patch on air goes on as a fork in its place, without
+  a jump, so the original stays in the library and **Undo** puts it back.
+  Every change headed for air is built and run off-air on the Ready bus
+  first, and refused if it does not build or flashes (WCAG general flash
+  threshold). The Claude API key is set in Settings → Access → AI on the
+  Gate machine and kept in its own file beside `config.json`, so it never
+  travels with the config, snapshots or reports; that panel also caps the
+  cost per request and per night. See `plans/live-patches-and-ai.md`.
 - **Legacy RGB archive**: open individual Uprising `.eg.data` RGB recordings or
   index an entire `Uprising-Data` checkout. Playback streams one 64×378 frame at a
   time from disk, supports seeking, looping, and variable playback speed, and keeps

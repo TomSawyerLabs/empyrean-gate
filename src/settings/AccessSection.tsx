@@ -1,8 +1,11 @@
-// Settings → Access: clients and join tokens, the public floor, and submissions.
+// Settings → Access: clients and join tokens, the public floor, submissions,
+// and the AI agents' key and caps.
 
 import { useState } from "react";
+import { Button, Group, Input, Label, NumberField, TextField } from "react-aria-components";
+import { useAgents } from "../Agents";
 import { useGate } from "../state";
-import type { AppConfig, GuardrailLevel, PublicConfig, SubmissionsConfig, UnlockKey } from "../types";
+import type { AiConfig, AppConfig, GuardrailLevel, PublicConfig, SubmissionsConfig, UnlockKey } from "../types";
 import { generateCodeWord } from "../deviceNames";
 import { HIDDEN_GAMES } from "../gameCatalog";
 import { DEFAULT_GUARDRAIL, LEVELS } from "../guardrails";
@@ -620,6 +623,84 @@ export function SubmissionsPanel({ config }: { config: AppConfig }) {
           />
         </label>
       </div>
+    </section>
+  );
+}
+
+/** A dollar amount, committed on blur or Enter. */
+function DollarField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <NumberField
+      className="field-col"
+      value={value}
+      minValue={0}
+      step={0.5}
+      formatOptions={{ style: "currency", currency: "USD" }}
+      onChange={(v) => {
+        if (Number.isFinite(v)) onChange(v);
+      }}
+    >
+      <Label>{label}</Label>
+      <Group className="number-group">
+        <Button slot="decrement">−</Button>
+        <Input />
+        <Button slot="increment">+</Button>
+      </Group>
+    </NumberField>
+  );
+}
+
+export function AiPanel({ config }: { config: AppConfig }) {
+  const { client } = useGate();
+  const agents = useAgents();
+  const [key, setKey] = useState("");
+  const local =
+    client.httpBase.startsWith("http://127.0.0.1") || client.httpBase.startsWith("http://localhost");
+  const ai = config.ai;
+  const patch = (next: Partial<AiConfig>) => client.setConfig({ ...config, ai: { ...ai, ...next } });
+  const keySet = agents?.keySet ?? false;
+  return (
+    <section className="panel ai-panel">
+      <h2>AI</h2>
+      <p className="hint">
+        The Agents button in the top bar lets an admin tell an agent what to change. The agents run on
+        Claude ({ai.model}) and are billed to the API key set here. The key stays on this machine: it is
+        not in the config, snapshots or reports, and no screen can read it back.
+      </p>
+      <p>{keySet ? "A key is stored." : "No key is stored, so the agents are off."}</p>
+      {local ? (
+        <div className="settings-two-col">
+          <TextField className="field-col" type="password" value={key} onChange={setKey} autoComplete="off">
+            <Label>{keySet ? "Replace the key" : "Claude API key"}</Label>
+            <Input placeholder="sk-ant-…" />
+          </TextField>
+          <div className="submission-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={key.trim() === ""}
+              onClick={() => {
+                client.setAiKey(key.trim());
+                setKey("");
+              }}
+            >
+              Store key
+            </button>
+            {keySet && (
+              <button type="button" onClick={() => client.setAiKey(null)}>
+                Remove key
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p className="hint">The key is set on the Gate machine.</p>
+      )}
+      <div className="settings-two-col">
+        <DollarField label="Most one request may cost" value={ai.request_cap_usd} onChange={(v) => patch({ request_cap_usd: v })} />
+        <DollarField label="Most a night may cost (noon to noon)" value={ai.night_cap_usd} onChange={(v) => patch({ night_cap_usd: v })} />
+      </div>
+      {agents && <p className="hint">Spent tonight: ${agents.spentTonight.toFixed(2)}.</p>}
     </section>
   );
 }

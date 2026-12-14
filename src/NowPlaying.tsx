@@ -130,7 +130,7 @@ export function NowPlayingChip({
           <p className="now-card-title">
             <span className="patch-chip-mark">◆</span> {now.label}
           </p>
-          {broken && <p className="hint">It failed to build, so the layer stack is covering for it.</p>}
+          {broken && <p className="hint">Its last change failed to build, so the version before it is still playing.</p>}
           <div className="now-card-actions">
             <button
               onClick={() => {

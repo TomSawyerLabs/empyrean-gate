@@ -538,6 +538,30 @@ export class GateClient {
   patchFork(id: string, activate: boolean) {
     this.send({ type: "patch_fork", id, activate });
   }
+  // --- AI agents (admin connections; the work runs on the Gate machine) ---
+  /** Ask an agent: `session` continues one, `null` starts a new one on the
+   *  patch on air. Progress arrives as `agents` messages. */
+  agentAsk(session: number | null, text: string) {
+    this.send({ type: "agent_ask", session, text });
+  }
+  agentStop(session: number) {
+    this.send({ type: "agent_stop", session });
+  }
+  /** Take back what the agent's last request changed on air. */
+  agentUndo(session: number) {
+    this.send({ type: "agent_undo", session });
+  }
+  agentClose(session: number) {
+    this.send({ type: "agent_close", session });
+  }
+  agentList() {
+    this.send({ type: "agent_list" });
+  }
+  /** Store (or with `null`, remove) the Claude API key. Gate machine only;
+   *  the key never comes back. */
+  setAiKey(key: string | null) {
+    this.send({ type: "set_ai_key", key });
+  }
   /** Play an exposed param of the active patch — allowed from any client. */
   patchParam(node: string, param: string, value: number) {
     this.send({ type: "patch_param", node, param, value });

@@ -280,13 +280,13 @@ offer the same tools with the same names, schemas and descriptions.
          the crew's patch stays in the library and Undo puts it back;
          per-request and per-night caps; the transcript, credited to the
          agent.
-       - [ ] 3d. **(current)** The Agents drawer on Patch and Live (rows: target, status,
+       - [x] 3d. The Agents drawer on Patch and Live (rows: target, status,
          last line, Undo, Stop) and the key field in Settings → Access → AI
          (write-only). Admin clients may ask; the agent edits in the
          backend, so loopback-only patch editing stays as it is.
        Ready holds a stack until step 5, so until then a new patch lands in
        the library and "put it on" takes it to air.
-4. [ ] **Voice** (C.3): 🎤 button, PCM over WS, transcribe.cpp + Silero VAD
+4. [ ] **(current, after a live check of step 3)** **Voice** (C.3): 🎤 button, PCM over WS, transcribe.cpp + Silero VAD
        on the Gate machine; checked on the Gate machine and an iPhone in a
        loud room.
 5. [ ] **Everything holds a patch**: Ready, show list (replaces show
@@ -419,6 +419,11 @@ offer the same tools with the same names, schemas and descriptions.
       config (machine-local; $2 a request, $20 a night by default), Fork &
       edit live, claims, Undo, caps, transcript. Backend (473) and root
       (240) tests pass.
+- [x] 2026-12-14: 3d, the Agents chip in the top bar (kept on phones, icon
+      only) and its drawer (who to ask, the request, each agent's status,
+      reply, transcript, Stop, Undo, Close); Settings → Access → AI (key,
+      write-only on the Gate machine; caps). React Aria fields. Layout gate
+      covers the drawer on all 8 viewports.
 
 ## Open questions
 

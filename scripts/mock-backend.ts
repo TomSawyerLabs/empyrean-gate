@@ -1050,6 +1050,46 @@ const server = Bun.serve({
           ws.send(JSON.stringify({ type: "patches", patches: patchSummaries(ws) }));
           break;
         }
+        case "agent_list": {
+          // The drawer at its fullest: one agent mid-request with a long reply,
+          // one idle with something to undo, and a transcript.
+          const line = (who: string, text: string) => ({ who, text, at_ms: Date.UTC(2026, 11, 14, 4, 10) });
+          const long =
+            "Slowed the outer rings to a third of their speed and shifted the edge colour toward a deep cobalt, " +
+            "then checked it off-air: no flashing, and the spiral still breathes with the bass. It is on air now.";
+          ws.send(
+            JSON.stringify({
+              type: "agents",
+              key_set: true,
+              spent_tonight_usd: 3.41,
+              sessions: [
+                {
+                  id: 1,
+                  name: "Agent 1",
+                  target: { id: "mock-patch-9", name: "Nebula drift with a very long patch name (fork)" },
+                  busy: true,
+                  doing: "running snapshot",
+                  last: long,
+                  spent_usd: 1.27,
+                  can_undo: true,
+                  transcript: [line("Booth iPad", "slower, and more blue at the edges"), line("Agent 1", long)],
+                },
+                {
+                  id: 2,
+                  name: "Agent 2",
+                  target: { id: "mock-patch-3", name: "Rings" },
+                  busy: false,
+                  doing: "",
+                  last: "Done: the rings follow the kick now.",
+                  spent_usd: 2.14,
+                  can_undo: true,
+                  transcript: [],
+                },
+              ],
+            }),
+          );
+          break;
+        }
         case "patch_activate": {
           activateMockPatch(ws, msg.id ?? null);
           break;

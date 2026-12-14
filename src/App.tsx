@@ -15,6 +15,7 @@ import { contenders, peerLabel, peerVerdict, severity } from "./sacnPeers";
 import Ready from "./Ready";
 import { describeSlowFrame, hitchesNow, slowFrame } from "./frameTiming";
 import { useGate } from "./state";
+import { AgentsChip } from "./Agents";
 import { NowPlayingChip } from "./NowPlaying";
 import { generateDeviceName } from "./deviceNames";
 import { IDLE_MS, scan, snooze, startSentry, type IdleWindow } from "./windowSentry";
@@ -1221,6 +1222,7 @@ export default function App() {
           </button>
         )}
         <NowPlayingChip onOpenTab={selectTab} onOpenPatch={openPatch} />
+        <AgentsChip />
         <NameChip />
         {status && <span className="gpu-name">{status.gpu_name}</span>}
         <span className={connected ? "conn ok" : "conn bad"}>

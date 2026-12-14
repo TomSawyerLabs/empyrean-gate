@@ -9,13 +9,13 @@ import { useGate } from "../state";
 import type { AppConfig, RuntimeStatus } from "../types";
 import { GeometryPanel, OutputPanel, RedundancyPanel } from "./RigSection";
 import { AudioPanel, DjLinkTracksPanel, RhythmPanel } from "./SoundSection";
-import { ClientsPanel, PublicFloorPanel, SubmissionsPanel } from "./AccessSection";
+import { AiPanel, ClientsPanel, PublicFloorPanel, SubmissionsPanel } from "./AccessSection";
 import { ThisDevicePanel, UpdatesPanel } from "./SystemSection";
 
 export const SETTINGS_SECTIONS = [
   { id: "rig", label: "Rig", hint: "sACN, geometry, backup" },
   { id: "sound", label: "Sound", hint: "Audio, clock, DJ LINK" },
-  { id: "access", label: "Access", hint: "Clients, public floor, submissions" },
+  { id: "access", label: "Access", hint: "Clients, public floor, submissions, AI" },
   { id: "system", label: "System", hint: "This device, updates" },
 ] as const;
 
@@ -129,6 +129,7 @@ export default function Settings() {
             <ClientsPanel />
             <PublicFloorPanel config={config} />
             <SubmissionsPanel config={config} />
+            <AiPanel config={config} />
           </>
         )}
         {section === "system" && (
