@@ -33,4 +33,18 @@ describe("parsePatchFile", () => {
     };
     expect(parsePatchFile(exportPatch(doc))).toEqual(doc);
   });
+
+  test("keeps a knob's drift and the patch's walk speed", () => {
+    const doc: PatchDoc = {
+      format: 5,
+      id: "p",
+      name: "Drift",
+      description: "",
+      nodes: [{ id: "bow", kind: "rainbow", name: "", params: {}, pos: [0, 0] }],
+      edges: [],
+      exposed: [{ node: "bow", param: "turns", label: "Turns", drift: 0.4 }],
+      walk_speed: 0.25,
+    };
+    expect(parsePatchFile(exportPatch(doc))).toEqual(doc);
+  });
 });
