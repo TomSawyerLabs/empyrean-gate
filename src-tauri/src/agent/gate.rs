@@ -5,13 +5,31 @@ use super::model::BoxFuture;
 use super::tools::{Frame, Host};
 use crate::patch::{self, PatchDoc, store::PatchSummary};
 use crate::protocol::ServerMsg;
-use crate::state::SharedState;
+use crate::state::{Audition, SharedState};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// How long a build may take before the agent is told it did not land.
 const BUILD_WAIT: Duration = Duration::from_secs(20);
+
+static AUDITION_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static AUDITION_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Takes an audition off the Ready bus when its run ends, however it ends.
+struct ClearAudition<'a> {
+    state: &'a SharedState,
+    seq: u64,
+}
+
+impl Drop for ClearAudition<'_> {
+    fn drop(&mut self) {
+        let mut audition = self.state.audition.lock();
+        if audition.as_ref().is_some_and(|a| a.seq == self.seq) {
+            *audition = None;
+        }
+    }
+}
 
 pub struct GateHost {
     pub state: Arc<SharedState>,
@@ -96,14 +114,11 @@ impl Host for GateHost {
             *self.state.patch_landed.lock() = None;
             self.state.request_render_transition();
             self.state.update_config(|c| c.active_patch = Some(id.to_string()));
+            // A patch that cannot build never replaces what plays: the
+            // engine keeps it and points the config back at it.
             match self.landed(id, epoch).await? {
                 None => Ok(()),
-                Some(error) => {
-                    // What was on before goes back on.
-                    self.state.request_render_transition();
-                    self.state.update_config(|c| c.active_patch = before);
-                    Err(format!("it did not build, so it is not on air: {error}"))
-                }
+                Some(error) => Err(format!("it did not build, so it is not on air: {error}")),
             }
         })
     }
@@ -115,6 +130,56 @@ impl Host for GateHost {
             g.pixels_per_spoke as usize,
             g.inner_radius_ft / g.outer_radius_ft.max(0.001),
         )
+    }
+
+    fn audition<'a>(&'a self, doc: &'a PatchDoc, seconds: f32) -> BoxFuture<'a, Result<Vec<Frame>, String>> {
+        Box::pin(async move {
+            // One candidate on the Ready bus at a time, whichever agent asks.
+            let _turn = AUDITION_TURN.lock().await;
+            let seq = AUDITION_SEQ.fetch_add(1, Ordering::SeqCst);
+            // Subscribing is what makes the engine publish frames.
+            let mut rx = self.state.preview.subscribe();
+            *self.state.audition.lock() = Some(Audition { seq, doc: Arc::new(doc.clone()) });
+            // However this ends, the Ready bus goes back to the operator.
+            let _clear = ClearAudition { state: &self.state, seq };
+
+            let start = Instant::now();
+            loop {
+                if let Some((done, error)) = self.state.audition_landed.lock().as_ref()
+                    && *done == seq
+                {
+                    match error {
+                        Some(error) => return Err(error.clone()),
+                        None => break,
+                    }
+                }
+                if start.elapsed() > BUILD_WAIT {
+                    return Err(format!("it did not finish building within {}s", BUILD_WAIT.as_secs()));
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+
+            let mut out: Vec<Frame> = Vec::new();
+            let mut first: Option<Instant> = None;
+            loop {
+                let frame = match tokio::time::timeout(Duration::from_secs(3), rx.recv()).await {
+                    Err(_) => return Err("the Ready bus is not putting out frames (is it paused?)".into()),
+                    Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+                    Ok(Err(e)) => return Err(format!("no frames: {e}")),
+                    Ok(Ok(f)) => f,
+                };
+                if frame.ready_audition != seq {
+                    continue;
+                }
+                let at = *first.get_or_insert_with(Instant::now);
+                let t = at.elapsed().as_secs_f32();
+                if t > seconds {
+                    break;
+                }
+                out.push(Frame { t, rgb: frame.ready_rgb.clone() });
+            }
+            Ok(out)
+        })
     }
 
     fn capture(&self, frames: usize, interval: f32, warmup: f32) -> BoxFuture<'_, Result<Vec<Frame>, String>> {

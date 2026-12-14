@@ -10,7 +10,7 @@
 use super::model::BoxFuture;
 use crate::patch::PatchDoc;
 use crate::patch::store::PatchSummary;
-use empyrean_patch::agent::{arrange, guide, media, ops, stats, tools as shared};
+use empyrean_patch::agent::{arrange, flash, guide, media, ops, stats, tools as shared};
 use serde_json::{Value, json};
 
 /// One frame of what the gate shows.
@@ -37,7 +37,14 @@ pub trait Host: Send + Sync {
     /// `frames` frames of the output, `interval` seconds apart, the first
     /// after `warmup` seconds.
     fn capture(&self, frames: usize, interval: f32, warmup: f32) -> BoxFuture<'_, Result<Vec<Frame>, String>>;
+    /// Build `doc` on the Ready bus and run it there, off-air, for
+    /// `seconds`: every frame it rendered, or why it did not build or run.
+    fn audition<'a>(&'a self, doc: &'a PatchDoc, seconds: f32) -> BoxFuture<'a, Result<Vec<Frame>, String>>;
 }
+
+/// How long a patch runs off-air before it may go on: long enough to see
+/// it flash, short enough to keep the crew waiting no more than a moment.
+pub const AUDITION_SECS: f32 = 1.5;
 
 /// A tool's answer, as `tool_result` content.
 #[derive(Debug, Clone, PartialEq)]
@@ -284,7 +291,10 @@ impl<H: Host> Toolbox<H> {
             "put_on_air" => {
                 let open = self.open.as_ref().ok_or("No patch is open: open or make one first.")?;
                 let id = open.id.clone();
-                self.host.put_on_air(&id).await?;
+                if self.host.on_air().as_deref() != Some(id.as_str()) {
+                    self.checked(open).await?;
+                    self.host.put_on_air(&id).await?;
+                }
                 text(json!({ "ok": true, "on_air": id }))
             }
             other => return Err(format!("no tool \"{other}\"")),
@@ -309,6 +319,13 @@ impl<H: Host> Toolbox<H> {
         } else if let Some(open) = &self.open {
             next.id = open.id.clone();
         }
+        // A change to the patch on air shows at once: it runs off-air first.
+        if !next.id.is_empty()
+            && self.host.on_air().as_deref() == Some(next.id.as_str())
+            && let Err(why) = self.checked(&next).await
+        {
+            return Ok(text(json!({ "ok": false, "errors": [why], "runtimeError": null, "id": null })));
+        }
         let runtime_error = self.host.save(&mut next).await?;
         let id = next.id.clone();
         self.open = Some(next);
@@ -320,6 +337,25 @@ impl<H: Host> Toolbox<H> {
         })))
     }
 
+    /// Run `doc` off-air and check it is safe to show: it builds, it renders,
+    /// and it does not flash too fast (`flash::check`).
+    async fn checked(&self, doc: &PatchDoc) -> Result<(), String> {
+        let frames = self
+            .host
+            .audition(doc, AUDITION_SECS)
+            .await
+            .map_err(|e| format!("it did not run off-air, so it did not go on: {e}"))?;
+        if frames.len() < 10 {
+            return Err(format!(
+                "only {} frames came back from the off-air run, too few to check it; nothing changed",
+                frames.len()
+            ));
+        }
+        let refs: Vec<(f32, &[u8])> = frames.iter().map(|f| (f.t, f.rgb.as_slice())).collect();
+        let report = flash::check(&refs);
+        if report.ok { Ok(()) } else { Err(format!("not put on: {}", report.reason())) }
+    }
+
     async fn snapshot(&self, input: &Value) -> Result<Output, String> {
         let frames = num(input, "frames").unwrap_or(4.0).clamp(1.0, 16.0) as usize;
         let interval = num(input, "interval").unwrap_or(0.5).clamp(0.0, 10.0) as f32;
@@ -327,7 +363,17 @@ impl<H: Host> Toolbox<H> {
         let size = num(input, "size").unwrap_or(384.0).clamp(64.0, 1024.0) as usize;
         let sheet = input["sheet"] != false;
         let (spokes, pixels, inner) = self.host.geometry();
-        let shots = self.host.capture(frames, interval, warmup).await?;
+        let on_air = self.host.on_air();
+        // The open patch off air is looked at on the Ready bus.
+        let off_air = self.open.as_ref().filter(|o| on_air.as_deref() != Some(o.id.as_str()));
+        let shots = match off_air {
+            Some(doc) => {
+                let run = warmup + interval * (frames - 1) as f32 + 0.05;
+                let all = self.host.audition(doc, run).await?;
+                pick(all, frames, interval, warmup)
+            }
+            None => self.host.capture(frames, interval, warmup).await?,
+        };
         if shots.is_empty() {
             return Err("no frames came from the engine".into());
         }
@@ -356,10 +402,10 @@ impl<H: Host> Toolbox<H> {
         } else {
             format!("One frame ({times}).")
         };
-        let on_air = self.host.on_air();
         let what = match (&on_air, &self.open) {
-            (Some(air), Some(open)) if *air == open.id => "the open patch, on air".to_string(),
-            (Some(air), _) => format!("the patch on air ({air}), not the open one"),
+            (_, Some(_)) if off_air.is_some() => "the open patch, run off-air on the Ready bus".to_string(),
+            (Some(_), Some(_)) => "the open patch, on air".to_string(),
+            (Some(air), None) => format!("the patch on air ({air})"),
             (None, _) => "the gate's output (no patch is on air)".to_string(),
         };
         let summary = json!({
@@ -380,6 +426,23 @@ impl<H: Host> Toolbox<H> {
     }
 }
 
+/// From a run's every frame, the ones nearest `warmup + n * interval`.
+fn pick(all: Vec<Frame>, frames: usize, interval: f32, warmup: f32) -> Vec<Frame> {
+    let mut out = Vec::with_capacity(frames);
+    let mut all = all.into_iter().peekable();
+    for n in 0..frames {
+        let due = warmup + interval * n as f32;
+        let mut best = None;
+        while let Some(f) = all.next_if(|f| f.t <= due + 1e-3) {
+            best = Some(f);
+        }
+        if let Some(f) = best.or_else(|| all.next()) {
+            out.push(Frame { t: f.t - warmup, rgb: f.rgb });
+        }
+    }
+    out
+}
+
 fn preset(name: &str) -> Result<PatchDoc, String> {
     let all = empyrean_patch::presets::presets();
     all.iter().find(|p| p.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| {
@@ -397,6 +460,10 @@ pub(crate) mod tests {
     pub struct TempHost {
         pub dir: PathBuf,
         pub on_air: Mutex<Option<String>>,
+        /// What an audition does: frames of this gray level over time
+        /// (default steady), or this error.
+        pub audition: Mutex<Result<fn(f32) -> u8, String>>,
+        pub auditions: Mutex<usize>,
     }
 
     impl TempHost {
@@ -404,6 +471,8 @@ pub(crate) mod tests {
             Self {
                 dir: std::env::temp_dir().join(format!("empyrean-agent-{}", uuid::Uuid::new_v4())),
                 on_air: Mutex::new(None),
+                audition: Mutex::new(Ok(|_| 200)),
+                auditions: Mutex::new(0),
             }
         }
     }
@@ -440,6 +509,20 @@ pub(crate) mod tests {
         }
         fn geometry(&self) -> (usize, usize, f32) {
             (8, 16, 0.3)
+        }
+        fn audition<'a>(&'a self, doc: &'a PatchDoc, seconds: f32) -> BoxFuture<'a, Result<Vec<Frame>, String>> {
+            Box::pin(async move {
+                *self.auditions.lock() += 1;
+                crate::patch::codegen::compile(doc)?;
+                let level = self.audition.lock().clone()?;
+                let n = (seconds * 60.0) as usize;
+                Ok((0..n)
+                    .map(|i| {
+                        let t = i as f32 / 60.0;
+                        Frame { t, rgb: [level(t); 3].repeat(8 * 16) }
+                    })
+                    .collect())
+            })
         }
         fn capture(&self, frames: usize, interval: f32, _warmup: f32) -> BoxFuture<'_, Result<Vec<Frame>, String>> {
             Box::pin(async move {
@@ -516,6 +599,62 @@ pub(crate) mod tests {
         assert_eq!(summary["frames"][0]["stats"]["colors"][0]["name"], "red");
         assert_eq!(out.content.len(), 2, "one contact sheet");
         assert_eq!(out.content[1]["source"]["media_type"], "image/png");
+    }
+
+    /// Open a preset, put it on air (one audition), and return its id.
+    async fn on_air(tools: &mut Toolbox<TempHost>) -> String {
+        let name = empyrean_patch::presets::presets()[0].name.clone();
+        let id = result(&tools.call("open_preset", &json!({ "name": name })).await)["id"].as_str().unwrap().to_string();
+        result(&tools.call("put_on_air", &json!({})).await);
+        id
+    }
+
+    #[tokio::test]
+    async fn a_flashing_change_never_reaches_the_patch_on_air() {
+        let mut tools = Toolbox::new(TempHost::new());
+        let id = on_air(&mut tools).await;
+        *tools.host.audition.lock() = Ok(|t| if (t * 10.0).fract() < 0.5 { 255 } else { 0 });
+        let out = result(&tools.call("edit_patch", &json!({ "ops": [{ "op": "set_info", "name": "Strobe" }] })).await);
+        assert_eq!(out["ok"], false);
+        assert!(out["errors"][0].as_str().unwrap().contains("flashes too fast"), "{out}");
+        assert_ne!(tools.host.load(&id).unwrap().name, "Strobe", "the library copy is untouched");
+    }
+
+    #[tokio::test]
+    async fn a_change_that_does_not_run_off_air_never_reaches_air() {
+        let mut tools = Toolbox::new(TempHost::new());
+        let id = on_air(&mut tools).await;
+        *tools.host.audition.lock() = Err("patch pipeline failed: boom".into());
+        let out = result(&tools.call("edit_patch", &json!({ "ops": [{ "op": "set_info", "name": "Broken" }] })).await);
+        assert_eq!(out["ok"], false);
+        assert!(out["errors"][0].as_str().unwrap().contains("boom"));
+        assert_ne!(tools.host.load(&id).unwrap().name, "Broken");
+
+        // Nor does a new patch that fails off-air go on.
+        let name = empyrean_patch::presets::presets()[1].name.clone();
+        result(&tools.call("open_preset", &json!({ "name": name })).await);
+        assert!(tools.call("put_on_air", &json!({})).await.is_error);
+        assert_eq!(tools.host.on_air().as_deref(), Some(id.as_str()));
+    }
+
+    #[tokio::test]
+    async fn only_what_goes_on_air_is_auditioned() {
+        let mut tools = Toolbox::new(TempHost::new());
+        let name = empyrean_patch::presets::presets()[0].name.clone();
+        result(&tools.call("open_preset", &json!({ "name": name })).await);
+        result(&tools.call("edit_patch", &json!({ "ops": [{ "op": "set_info", "name": "Off air" }] })).await);
+        assert_eq!(*tools.host.auditions.lock(), 0, "library edits run nothing");
+        result(&tools.call("put_on_air", &json!({})).await);
+        result(&tools.call("edit_patch", &json!({ "ops": [{ "op": "set_info", "name": "On air" }] })).await);
+        assert_eq!(*tools.host.auditions.lock(), 2);
+    }
+
+    #[test]
+    fn picking_frames_takes_the_nearest_before_each_time() {
+        let all: Vec<Frame> = (0..60).map(|i| Frame { t: i as f32 / 60.0, rgb: vec![] }).collect();
+        let picked = pick(all, 3, 0.25, 0.1);
+        let times: Vec<f32> = picked.iter().map(|f| (f.t * 100.0).round() / 100.0).collect();
+        assert_eq!(times, [0.0, 0.25, 0.5]);
     }
 
     #[test]

@@ -72,6 +72,11 @@ where this plan says otherwise.
 - 2026-12-13: voice is a 🎤 button on the text field, transcribed on the
   Gate machine like T3 Code does (transcribe.cpp); Win+H was too awkward.
   An experimental API is acceptable.
+- 2026-12-14: agent changes are checked off-air on the Ready bus before
+  they reach Program (pulled forward from step 5): built, rendered, and
+  flash-checked there, then put on air. Chosen over "check on air and undo
+  fast" (a flashing patch would show for a second) and over shipping
+  without the guard.
 
 ## Target model
 
@@ -253,14 +258,29 @@ offer the same tools with the same names, schemas and descriptions.
          `snapshot` from the engine's own output frames. Frame numbers
          (`agent::stats`) and the gate's full patch check
          (`validate::check`) moved into the crate for both hosts.
-       - [ ] 3c. **(current)** Sessions and policy: the `ai` settings (model,
-         caps; machine-local, kept by `adopt_show_config`) and a WS/loopback
-         way to start a request; one target per session, two sessions
-         never share one; straight to air by default through Fork & edit
-         live, with one-tap undo; nothing reaches Program until built and
-         warmed up (tests); the flash guard; per-session and per-night
-         caps; the transcript, credited to the agent.
-       - [ ] 3d. The Agents drawer on Patch and Live (rows: target, status,
+       - [x] 3c. The audition: the Ready bus can render a
+         patch. An agent's candidate is built for the Ready device (its own
+         builder, the document passed in, not read from the library),
+         rendered there for about 1.5 s, and checked for flashing
+         (`empyrean_patch::agent::flash`: over 3 flashes a second on over a
+         quarter of the LEDs). Only a candidate that builds, runs and passes
+         is saved and put on air; the Program swap itself stays the
+         off-thread build that installs between frames. The audition borrows
+         the Ready bus without touching the operator's Ready content (it
+         comes back when the audition ends). Config `ready_patch` (an
+         operator's library patch on Ready) plugs into the same bus in
+         step 5. A failed Program build keeps what is on air (today a new
+         patch that fails drops to the stack). Tests: a candidate that
+         fails to build, flashes, or is still building never reaches the
+         library or Program.
+       - [ ] 3e. **(current)** Sessions and policy: the `ai` settings (model, caps;
+         machine-local, kept by `adopt_show_config`) and a WS way to start a
+         request; one target per session, two sessions never share one;
+         the patch on air is changed through a fork (Fork & edit live), so
+         the crew's patch stays in the library and Undo puts it back;
+         per-request and per-night caps; the transcript, credited to the
+         agent.
+       - [ ] 3d (after 3e). The Agents drawer on Patch and Live (rows: target, status,
          last line, Undo, Stop) and the key field in Settings → Access → AI
          (write-only). Admin clients may ask; the agent edits in the
          backend, so loopback-only patch editing stays as it is.
@@ -283,11 +303,13 @@ offer the same tools with the same names, schemas and descriptions.
 - Agent `snapshot` on the gate looks at the output (the preview broadcast),
   so it shows a patch only once it is on air. Fine while the default is
   straight to air; an off-air look needs the Ready bus (step 5).
-- `put_on_air` of a patch whose GPU build fails: the engine drops a new
-  patch it cannot build (only an edit of the patch on air keeps its last
-  good pipeline), so the gate shows the stack for a moment until
-  `put_on_air` puts the previous patch back. 3c's warm-up gate (build
-  off-air first, then swap) removes the blink.
+- A Program build that fails now keeps what plays, for every caller (the
+  Patch tab's activate too): the engine leaves the running pipeline in
+  place and points `active_patch` back at it (it used to drop a new patch
+  it could not build and show the stack).
+- The audition (3c) is tested through `Host` with a fake; the engine side
+  (Ready bus rendering a candidate, `ready_audition` frames) has not run on
+  a GPU yet. First real run: 3e, from the WS, on the Gate machine.
 - Nothing has called the real Claude API yet: the loop and the stream are
   tested on a scripted model and recorded events. A live run needs the key
   and a yes (it is billed).
@@ -376,6 +398,11 @@ offer the same tools with the same names, schemas and descriptions.
       `agent` module with 22 tests (stream assembly, the loop's stop/cap/
       decline/rewind rules, the tools on a temp library). Backend (465),
       crate (215), patch-web (223) and root (240) tests pass.
+- [x] 2026-12-14: 3c, the flash guard (`agent::flash`, 5 tests) and the
+      audition on the Ready bus; edits to the patch on air and
+      `put_on_air` run off-air and are flash-checked first; `snapshot` of
+      an off-air patch looks at it there. Backend (469) and crate (220)
+      tests pass.
 
 ## Open questions
 

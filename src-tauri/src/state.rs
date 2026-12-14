@@ -483,6 +483,17 @@ pub struct PreviewFrame {
     pub rgb: Vec<u8>,
     /// Independently rendered off-air look. Empty until a Ready scene is loaded.
     pub ready_rgb: Vec<u8>,
+    /// The audition (`Audition::seq`) `ready_rgb` shows; 0 when it is the
+    /// operator's Ready look.
+    pub ready_audition: u64,
+}
+
+/// A patch on the Ready bus for an agent's off-air check.
+#[derive(Clone)]
+pub struct Audition {
+    /// Distinguishes one candidate from the next (never 0).
+    pub seq: u64,
+    pub doc: Arc<crate::patch::PatchDoc>,
 }
 
 /// Which half of the show a mini-preview batch describes.
@@ -641,6 +652,12 @@ pub struct SharedState {
     /// `patch_epoch` it was built at, its error): an agent that saved or
     /// activated a patch waits on this to learn whether it built.
     pub patch_landed: Mutex<Option<(String, u32, Option<String>)>>,
+    /// An agent's candidate patch for the Ready bus, checked off-air before
+    /// it may go on (see `agent::audition`). While set, the Ready bus renders
+    /// it in place of the operator's Ready look, which comes back after.
+    pub audition: Mutex<Option<Audition>>,
+    /// How the engine's build of an audition went: (its `seq`, the error).
+    pub audition_landed: Mutex<Option<(u64, Option<String>)>>,
     /// Explicit renderer changes bump this so the engine can snapshot the
     /// outgoing bus before applying the new layer stack or patch.
     pub render_transition_epoch: AtomicU64,
@@ -858,6 +875,8 @@ impl SharedState {
             patch_epoch: AtomicU32::new(0),
             patch_fork: Mutex::new(None),
             patch_landed: Mutex::new(None),
+            audition: Mutex::new(None),
+            audition_landed: Mutex::new(None),
             render_transition_epoch: AtomicU64::new(0),
             ready_take_epoch: AtomicU64::new(0),
             transition_min_secs: AtomicU32::new(0),

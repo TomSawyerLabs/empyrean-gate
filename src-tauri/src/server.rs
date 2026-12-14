@@ -3618,6 +3618,7 @@ mod diagnostics_tests {
             pixels_per_spoke: 3,
             rgb: (0..18).collect(),
             ready_rgb: (20..38).collect(),
+            ready_audition: 0,
         };
         let program = encode_preview(&frame, 2);
         let ready = encode_preview_rgb(&frame, &frame.ready_rgb, 2, READY_PREVIEW_MAGIC);

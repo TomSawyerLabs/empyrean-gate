@@ -2210,6 +2210,13 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
     // The handoff bus's pipelines for `patch_shader`, built along with it, so
     // a crossfade away from this patch starts without a compile.
     let mut outgoing_standby: Option<(Arc<PatchShader>, BuiltPatch)> = None;
+    // An agent's candidate auditioned on the Ready bus (`SharedState::audition`):
+    // its own builder, so it never queues behind (or displaces) Program's.
+    let audition_builder = patch_build::PatchBuilder::new();
+    let mut audition_seq = 0u64;
+    let mut audition_rt: Option<crate::patch::eval::Runtime> = None;
+    let mut audition_installed = false;
+    let mut audition_mask = 0u32;
 
     // Hardware test mode: a CPU-generated frame that replaces the rendered one
     // on its way to sACN and the preview. See `testmode.rs`. Arm/disarm is a
@@ -2364,6 +2371,15 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
         }
         if requested_ready_take != ready_take_epoch {
             ready_take_epoch = requested_ready_take;
+            if audition_installed && let Some(ready) = ready_engine.as_mut() {
+                // The crew took Ready: the candidate leaves the bus before it
+                // becomes Program's.
+                let _ = ready.set_patch_shader(None);
+                audition_installed = false;
+                audition_rt = None;
+                *state.audition_landed.lock() =
+                    Some((audition_seq, Some("the crew took Ready while it was checked".into())));
+            }
             if let Some(ready) = ready_engine.as_mut() {
                 // Exchange the actual renderers and their animation state. The
                 // scene seen on Bus B therefore arrives on Program at the same
@@ -2448,6 +2464,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                         minis: mini_bus.patch_compiler(),
                         outgoing: outgoing_engine.as_ref().map(Engine::patch_compiler),
                         running,
+                        doc: None,
                     });
                     patch_building = true;
                 }
@@ -2545,18 +2562,83 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     let _ = state.events.send(ServerMsg::Error {
                         message: message.clone(),
                     });
-                    if !retain_last_good {
-                        patch_rt = None;
-                        patch_shader = None;
-                        live_patch_id = None;
-                        patch_preview = None;
-                        outgoing_standby = None;
-                        let _ = engine.set_patch_shader(None);
-                    }
-                    *state.patch_landed.lock() = Some((id, built_epoch, Some(message.clone())));
+                    // Whatever is on air stays on air: an edit of it keeps its
+                    // last good pipeline, and a new patch that cannot build
+                    // never replaces the one playing (or the stack). The
+                    // config goes back to what plays, so every screen agrees.
+                    *state.patch_landed.lock() = Some((id.clone(), built_epoch, Some(message.clone())));
                     state.status.lock().patch_error = Some(message);
+                    if !retain_last_good {
+                        let playing = live_patch_id.clone();
+                        state.update_config(move |c| {
+                            if c.active_patch.as_deref() == Some(id.as_str()) {
+                                c.active_patch = playing;
+                            }
+                        });
+                    }
                 }
             }
+        }
+
+        // An agent's candidate on the Ready bus: build it there, then render
+        // it off-air in place of the operator's Ready look until the
+        // audition ends (agent::audition).
+        let wanted_audition = state.audition.lock().as_ref().map(|a| (a.seq, a.doc.clone()));
+        match wanted_audition {
+            Some((seq, doc)) if seq != audition_seq => {
+                audition_seq = seq;
+                audition_rt = None;
+                match ready_engine.as_ref() {
+                    Some(ready) => audition_builder.request(patch_build::Request {
+                        key: (String::new(), seq as u32),
+                        program: ready.patch_compiler(),
+                        minis: None,
+                        outgoing: None,
+                        running: None,
+                        doc: Some(doc),
+                    }),
+                    None => {
+                        *state.audition_landed.lock() = Some((seq, Some("the Ready bus is not running".into())));
+                    }
+                }
+            }
+            None if audition_seq != 0 => {
+                audition_seq = 0;
+                audition_rt = None;
+                if audition_installed {
+                    if let Some(ready) = ready_engine.as_mut() {
+                        let _ = ready.set_patch_shader(None);
+                    }
+                    audition_installed = false;
+                    // The operator's Ready look starts over on its own bus.
+                    ready_key.clear();
+                }
+            }
+            _ => {}
+        }
+        if let Some(done) = audition_builder.try_take()
+            && audition_seq != 0
+            && done.key.1 == audition_seq as u32
+        {
+            let error = match (done.result, ready_engine.as_mut()) {
+                (Err(message), _) => Some(message),
+                (Ok(_), None) => Some("the Ready bus is not running".into()),
+                (Ok(built), Some(ready)) => match built.pipelines {
+                    None => Some("the candidate built no pipelines".into()),
+                    Some(pipelines) => match ready.install_patch(pipelines.program) {
+                        Err(error) => Some(format!("{error:#}")),
+                        Ok(()) => {
+                            audition_installed = true;
+                            audition_mask = ready.set_patch_images(&built.images);
+                            let mut rt = crate::patch::eval::Runtime::new(built.prog);
+                            rt.reseed_walks(fresh_seed());
+                            audition_rt = Some(rt);
+                            None
+                        }
+                    },
+                },
+            };
+            *state.audition_landed.lock() = Some((audition_seq, error));
         }
 
         if state.phases_transplanted.swap(false, Ordering::SeqCst) {
@@ -3773,39 +3855,45 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             depth: render_walk_depth,
             tau: crate::patch::drift::DEFAULT_TAU / render_walk_speed.clamp(0.05, 20.0),
         };
+        let patch_inputs = crate::patch::eval::EvalInputs {
+            dt,
+            // The scene scheduler's crossfade-effective speed, so patch
+            // phases follow show transitions exactly like layer phases.
+            master_speed: render_master_speed,
+            // What the crew set (crossfade-effective), before the
+            // smoothing envelope the composition applies.
+            master_brightness: render_master_brightness,
+            master_hue: cfg.render.master_hue,
+            master_hue_amount: if cfg.render.master_hue_enabled {
+                cfg.render.master_hue_amount
+            } else {
+                0.0
+            },
+            audio: &audio,
+            yaw: control.yaw,
+            pitch: control.pitch,
+            roll: control.roll,
+            shake: control.shake,
+            effect_seq: state.effect_seq.load(Ordering::Relaxed),
+            dj_link,
+            touch: &touch_view,
+            drift: patch_drift,
+        };
         let patch_params = patch_rt.as_mut().map(|rt| {
             for (node, param, value) in state.patch_params.lock().drain(..) {
                 rt.set_param(&node, &param, value);
             }
-            let params = rt
-                .eval(&crate::patch::eval::EvalInputs {
-                    dt,
-                    // The scene scheduler's crossfade-effective speed, so patch
-                    // phases follow show transitions exactly like layer phases.
-                    master_speed: render_master_speed,
-                    // What the crew set (crossfade-effective), before the
-                    // smoothing envelope the composition applies.
-                    master_brightness: render_master_brightness,
-                    master_hue: cfg.render.master_hue,
-                    master_hue_amount: if cfg.render.master_hue_enabled {
-                        cfg.render.master_hue_amount
-                    } else {
-                        0.0
-                    },
-                    audio: &audio,
-                    yaw: control.yaw,
-                    pitch: control.pitch,
-                    roll: control.roll,
-                    shake: control.shake,
-                    effect_seq: state.effect_seq.load(Ordering::Relaxed),
-                    dj_link,
-                    touch: &touch_view,
-                    drift: patch_drift,
-                })
-                .to_vec();
+            let params = rt.eval(&patch_inputs).to_vec();
             for (effect, source) in rt.take_emitted_effects() {
                 state.trigger_effect_from_patch(effect, source);
             }
+            params
+        });
+        // The audition hears and sees what Program does, off-air: effects it
+        // fires stay off the gate.
+        let audition_params = audition_rt.as_mut().map(|rt| {
+            let params = rt.eval(&patch_inputs).to_vec();
+            drop(rt.take_emitted_effects());
             params
         });
 
@@ -3918,10 +4006,42 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
         // so it keeps moving while off air and does not perturb Program.
         timing.prep(now);
         let ready_started = Instant::now();
+        // Which audition `ready_rgb` holds this frame (0: the operator's Ready look).
+        let mut ready_rgb_audition = 0u64;
         if cfg.render.ready_bus_paused {
             // Load shedding: the prepared scene is not rendered at all; its
             // preview shows nothing until unpaused. Phases keep their values.
             ready_rgb.clear();
+        } else if let (Some(params), Some(ready)) = (audition_params, ready_engine.as_mut()) {
+            // An agent's candidate: Program's inputs, the patch's own params,
+            // no layers, no game, no transition.
+            let mut audition_inputs = inputs.clone();
+            audition_inputs.layers.clear();
+            audition_inputs.globals.layer_count = 0;
+            audition_inputs.globals.transition_split = 0;
+            audition_inputs.globals.transition_active = 0;
+            audition_inputs.globals.transition_progress = 0.0;
+            audition_inputs.globals.image_mask = audition_mask;
+            audition_inputs.patch_params = Some(params);
+            audition_inputs.game_cells = None;
+            audition_inputs.globals.game_active = 0;
+            audition_inputs.globals.game_mix = 0.0;
+            match ready.render(&audition_inputs) {
+                Ok(Some(rgb)) => {
+                    ready_rgb.clear();
+                    ready_rgb.extend_from_slice(rgb);
+                    ready_rgb_audition = audition_seq;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    log::warn!("ready render bus failed: {error:#}");
+                    ready_engine = None;
+                    ready_rgb.clear();
+                    audition_rt = None;
+                    *state.audition_landed.lock() =
+                        Some((audition_seq, Some(format!("the Ready bus failed: {error:#}"))));
+                }
+            }
         } else if let (Some(stack), Some(ready)) =
             (cfg.ready_stack.as_ref(), ready_engine.as_mut())
         {
@@ -4343,6 +4463,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     pixels_per_spoke: cfg.geometry.pixels_per_spoke,
                     rgb: rgb.to_vec(),
                     ready_rgb: ready_rgb.clone(),
+                    ready_audition: ready_rgb_audition,
                 }));
             }
 

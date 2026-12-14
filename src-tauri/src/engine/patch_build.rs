@@ -27,6 +27,9 @@ pub struct Request {
     /// The main and preview shaders installed now, when the program bus has
     /// them: an edit that keeps both needs no pipelines.
     pub running: Option<(Arc<PatchShader>, Arc<PatchShader>)>,
+    /// The document itself, when it is not (yet) in the library: an agent's
+    /// candidate auditioned on the Ready bus. `None` loads the key's id.
+    pub doc: Option<Arc<crate::patch::PatchDoc>>,
 }
 
 /// A patch ready to go on air.
@@ -104,9 +107,12 @@ impl PatchBuilder {
 
 fn build(request: Request) -> Result<Ready, String> {
     let (id, _) = &request.key;
-    let prog = crate::patch::store::load(&crate::patch::store::patches_dir(), id)
-        .and_then(|doc| crate::patch::codegen::compile(&doc))
-        .map_err(|e| format!("patch compile failed: {e}"))?;
+    let prog = match &request.doc {
+        Some(doc) => crate::patch::codegen::compile(doc),
+        None => crate::patch::store::load(&crate::patch::store::patches_dir(), id)
+            .and_then(|doc| crate::patch::codegen::compile(&doc)),
+    }
+    .map_err(|e| format!("patch compile failed: {e}"))?;
     let shader = Arc::new(PatchShader::main(&prog));
     let preview = Arc::new(PatchShader::preview(&prog));
     let unchanged = request
