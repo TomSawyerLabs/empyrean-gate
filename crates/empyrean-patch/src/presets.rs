@@ -28,19 +28,66 @@ const SOURCES: &[&str] = &[
     include_str!("presets/noise-garden.json"),
 ];
 
+/// The scene studies: layer stacks, shared with the UI (`src/scenes.ts`),
+/// each converted into a preset by [`crate::stack::to_patch`].
+const SCENES: &str = include_str!("scenes.json");
+
+/// One scene study as `scenes.json` holds it (the UI's `ScenePreset`).
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scene {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub master_speed: f32,
+    pub walk_speed: f32,
+    pub walk_depth: f32,
+    pub layers: Vec<crate::layers::LayerCfg>,
+}
+
+impl Scene {
+    /// The stack a scene loads: its layers with the walk on, as the UI's
+    /// `stackFromScene` sets it up.
+    pub fn stack(&self) -> crate::stack::Stack {
+        crate::stack::Stack {
+            name: self.name.clone(),
+            layers: self.layers.clone(),
+            master_speed: self.master_speed,
+            walk_enabled: true,
+            walk_layers: false,
+            walk_min_layers: 1,
+            walk_speed: self.walk_speed,
+            walk_depth: self.walk_depth,
+        }
+    }
+
+    /// The scene as a preset patch.
+    pub fn preset(&self) -> crate::stack::Converted {
+        let mut converted = crate::stack::to_patch(&self.stack());
+        converted.doc.id = format!("builtin-scene-{}", self.id);
+        converted.doc.description = self.description.clone();
+        converted
+    }
+}
+
+/// The scene studies, in the UI's order.
+pub fn scenes() -> &'static [Scene] {
+    static CACHE: OnceLock<Vec<Scene>> = OnceLock::new();
+    CACHE.get_or_init(|| serde_json::from_str(SCENES).expect("scenes.json parses"))
+}
+
+/// The built-in presets: the authored ones, then the scene studies.
 pub fn presets() -> &'static [PatchDoc] {
     static CACHE: OnceLock<Vec<PatchDoc>> = OnceLock::new();
     CACHE.get_or_init(|| {
-        SOURCES
-            .iter()
-            .map(|s| {
-                let mut doc: PatchDoc = serde_json::from_str(s).expect("built-in preset parses");
-                // The files are kept current (see the test below); this only
-                // guards against one that slipped through.
-                crate::migrate::migrate(&mut doc);
-                doc
-            })
-            .collect()
+        let authored = SOURCES.iter().map(|s| {
+            let mut doc: PatchDoc = serde_json::from_str(s).expect("built-in preset parses");
+            // The files are kept current (see the test below); this only
+            // guards against one that slipped through.
+            crate::migrate::migrate(&mut doc);
+            doc
+        });
+        authored.chain(scenes().iter().map(|s| s.preset().doc)).collect()
     })
 }
 
@@ -79,7 +126,7 @@ mod tests {
     #[test]
     fn all_presets_compile_and_render() {
         let all = presets();
-        assert_eq!(all.len(), SOURCES.len());
+        assert_eq!(all.len(), SOURCES.len() + scenes().len());
         for doc in all {
             assert!(!doc.name.is_empty());
             assert!(doc.id.starts_with("builtin-"), "{} id", doc.name);
@@ -111,6 +158,27 @@ mod tests {
             .validate(&module)
             .unwrap_or_else(|e| panic!("preset \"{}\" fails WGSL validation: {e}", doc.name));
         }
+    }
+
+    /// Every scene study converts, with only the notes a patch cannot help
+    /// (none about a value it had to change), and keeps its id unique.
+    #[test]
+    fn scene_studies_convert_to_presets() {
+        let mut ids = std::collections::HashSet::new();
+        for scene in scenes() {
+            let converted = scene.preset();
+            for note in &converted.notes {
+                println!("{}: {note}", scene.name);
+            }
+            assert!(
+                !converted.notes.iter().any(|n| n.contains("outside the knob")),
+                "{}: {:?}",
+                scene.name,
+                converted.notes
+            );
+            assert!(ids.insert(converted.doc.id.clone()), "duplicate id {}", converted.doc.id);
+        }
+        assert!(scenes().len() >= 19);
     }
 
     /// Every file in presets/ is a built-in. One left out of `SOURCES` is

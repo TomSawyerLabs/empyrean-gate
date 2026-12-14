@@ -354,6 +354,9 @@ impl<'a> Build<'a> {
         // layer's units.
         let r_ab = 0.2 * a;
         let speed_knob = knob("speed", speed).live(Walk::Rate);
+        // Sparkle, Meteors and Warp hash their phase into cells, and the
+        // stack holds a negative phase at 0 for them (`split_phase`): still.
+        let epoch_speed = knob("speed", speed.max(0.0)).live(Walk::Rate);
         let scale_knob = knob("scale", scale).live(Walk::By(0.4 * a * scale));
         let hue_knob = knob("hue", hue).live(Walk::By(0.12 * a));
         let hue_range_knob = knob("hue_range", hue_range).live(Walk::By(0.08 * a));
@@ -366,8 +369,10 @@ impl<'a> Build<'a> {
             }
         };
         let mul = |lo: f32, hi: f32, band: Band| Some(Couple::Mul { lo, hi, band });
-        let walked_dir = |name: &str, notes: &mut Vec<String>| {
-            if a > 0.0 {
+        // A direction switch at 0.5 that the walk could reach (its offsets
+        // stop at ±2.5) flipped now and then; a Select cannot drift.
+        let walked_dir = |value: f32, name: &str, notes: &mut Vec<String>| {
+            if (value - 0.5).abs() < 2.5 * r_ab {
                 notes.push(format!("{name}: the walk no longer flips its direction (a Select cannot drift)"));
             }
         };
@@ -463,15 +468,17 @@ impl<'a> Build<'a> {
             ),
             // Travel rate (0.2 + 1.5a + 0.8·aud·level)·speed, ×0.2 in the body.
             LayerKind::SpokeChase => {
-                walked_dir(name, &mut self.notes);
+                walked_dir(pb, name, &mut self.notes);
                 let base = 0.2 + 1.5 * pa;
+                // A negative speed runs the comets the other way.
+                let inward = (pb >= 0.5) != (speed < 0.0);
                 (
                     "spoke_chase",
                     vec![
-                        knob("speed", speed)
+                        knob("speed", speed.abs())
                             .live(Walk::Rate)
                             .couple(Couple::Mul { lo: base, hi: base + 0.8 * aud, band: Band::Level }),
-                        knob("direction", if pb >= 0.5 { 1.0 } else { 0.0 }),
+                        knob("direction", if inward { 1.0 } else { 0.0 }),
                         knob("tail", 0.05 + pc * 0.4).live(Walk::By(r_ab * 0.4)),
                         hue_knob,
                         hue_range_knob,
@@ -487,7 +494,7 @@ impl<'a> Build<'a> {
                         .live(Walk::By(r_ab))
                         .couple(Couple::Mul { lo: 1.0 - 0.7 * aud, hi: 1.0 + 0.8 * aud, band: Band::Treble }),
                     knob("twinkle", pb).live(Walk::By(r_ab)),
-                    speed_knob,
+                    epoch_speed,
                     hue_knob,
                     hue_range_knob,
                     sat_knob,
@@ -495,7 +502,7 @@ impl<'a> Build<'a> {
                 ],
             ),
             LayerKind::BeatRings => {
-                walked_dir(name, &mut self.notes);
+                walked_dir(pb, name, &mut self.notes);
                 let id = self.generator(k, "beat_rings", name);
                 let src = self.audio(l.audio_source);
                 self.wire(&src, "beat_phase", &id, "front");
@@ -604,14 +611,14 @@ impl<'a> Build<'a> {
                 ],
             ),
             LayerKind::Meteors => {
-                walked_dir(name, &mut self.notes);
+                walked_dir(pc, name, &mut self.notes);
                 (
                     "meteors",
                     vec![
                         knob("density", pa).live(Walk::By(r_ab)),
                         knob("tail", pb).live(Walk::By(r_ab)),
                         knob("direction", if pc >= 0.5 { 1.0 } else { 0.0 }),
-                        speed_knob,
+                        epoch_speed,
                         hue_knob,
                         hue_range_knob,
                         sat_knob,
@@ -624,7 +631,7 @@ impl<'a> Build<'a> {
                 "warp",
                 vec![
                     knob("density", pa).live(Walk::By(r_ab)),
-                    knob("speed", speed * (0.5 + 2.0 * pb))
+                    knob("speed", (speed * (0.5 + 2.0 * pb)).max(0.0))
                         .live(Walk::Rate)
                         .couple(Couple::Mul { lo: 1.0, hi: 1.0 + aud, band: Band::Level }),
                     hue_knob,
@@ -651,7 +658,7 @@ impl<'a> Build<'a> {
                 ],
             ),
             LayerKind::Spectrum => {
-                walked_dir(name, &mut self.notes);
+                walked_dir(pb, name, &mut self.notes);
                 (
                     "spectrum",
                     vec![
