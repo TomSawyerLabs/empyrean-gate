@@ -240,16 +240,22 @@ offer the same tools with the same names, schemas and descriptions.
          `patchTools` call them, and the TS tests keep passing. Arranging
          stays with the host: dagre in the browser, a small layered layout
          in the crate for the gate.
-       - [ ] 3b. **(current)** Gate backend `agent` module: `ai` config (key, model,
-         caps) kept machine-local (never mirrored, never in a client's
-         snapshot; the UI sees only whether a key is set);
+       - [x] 3b. Gate backend `agent` module (`src-tauri/src/agent/`): the
+         key in its own file next to the config (`agent::key`), so it is
+         never in a snapshot, a follower's adopted show or a report bundle;
          `trait AgentModel` + `AnthropicMessages` (raw HTTP over the
-         existing `reqwest`, streaming SSE, adaptive thinking, effort,
-         cache on the system prompt and tools, server-side refusal
-         fallback); the manual tool loop; the shared tools on the patch
-         store, plus `list_patches`, `build` and `put_on_air`; `snapshot`
-         from the engine's own renderer.
-       - [ ] 3c. Sessions and policy: one target per session, two sessions
+         existing `reqwest`, streaming SSE, adaptive thinking with progress
+         notes, effort, cache on the system prompt plus automatic caching,
+         server-side refusal fallback); the manual tool loop (`run`); the
+         shared tools on the patch library through `trait Host`, plus
+         `list_patches`, `open_patch` and `put_on_air` (`build` dropped:
+         `set_patch`/`edit_patch` already return the build's error);
+         `snapshot` from the engine's own output frames. Frame numbers
+         (`agent::stats`) and the gate's full patch check
+         (`validate::check`) moved into the crate for both hosts.
+       - [ ] 3c. **(current)** Sessions and policy: the `ai` settings (model,
+         caps; machine-local, kept by `adopt_show_config`) and a WS/loopback
+         way to start a request; one target per session, two sessions
          never share one; straight to air by default through Fork & edit
          live, with one-tap undo; nothing reaches Program until built and
          warmed up (tests); the flash guard; per-session and per-night
@@ -273,6 +279,18 @@ offer the same tools with the same names, schemas and descriptions.
 
 
 ## Findings / gotchas
+
+- Agent `snapshot` on the gate looks at the output (the preview broadcast),
+  so it shows a patch only once it is on air. Fine while the default is
+  straight to air; an off-air look needs the Ready bus (step 5).
+- `put_on_air` of a patch whose GPU build fails: the engine drops a new
+  patch it cannot build (only an edit of the patch on air keeps its last
+  good pipeline), so the gate shows the stack for a moment until
+  `put_on_air` puts the previous patch back. 3c's warm-up gate (build
+  off-air first, then swap) removes the blink.
+- Nothing has called the real Claude API yet: the loop and the stream are
+  tested on a scripted model and recorded events. A live run needs the key
+  and a yes (it is billed).
 
 - The Messages API takes images but no audio (2026-12-13), hence local STT.
 - The repo is public, so a compiled-in key would ship in every release.
@@ -354,6 +372,10 @@ offer the same tools with the same names, schemas and descriptions.
       except knob ranges, which now print as written (`0.1`, not
       `0.10000000149011612`). Crate (212), patch-web (226) and root (243)
       tests pass.
+- [x] 2026-12-14: 3b, frame numbers in the crate (`6e99f40`); the gate's
+      `agent` module with 22 tests (stream assembly, the loop's stop/cap/
+      decline/rewind rules, the tools on a temp library). Backend (465),
+      crate (215), patch-web (223) and root (240) tests pass.
 
 ## Open questions
 

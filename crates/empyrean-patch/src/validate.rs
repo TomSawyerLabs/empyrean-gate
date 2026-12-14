@@ -504,6 +504,19 @@ pub(crate) fn carries_field(node: &NodeInst, port: &str) -> bool {
     node.output_shape(port).is_some_and(Shape::is_field)
 }
 
+/// Check a patch exactly as the gate does before it will run it: a format
+/// this build understands, a valid graph, and code generation's own limits
+/// (parameter slab size, not-yet-renderable kinds). `[]` when it can run.
+pub fn check(doc: &PatchDoc) -> Vec<String> {
+    if doc.format > crate::PATCH_FORMAT {
+        return vec![format!("patch format {} is newer than this build understands", doc.format)];
+    }
+    match validate(doc) {
+        Err(errors) => errors.iter().map(|e| e.to_string()).collect(),
+        Ok(_) => crate::codegen::compile(doc).err().into_iter().collect(),
+    }
+}
+
 /// Human-readable single-string form, for `ServerMsg::Error` payloads.
 pub fn errors_to_string(errors: &[PatchError]) -> String {
     errors

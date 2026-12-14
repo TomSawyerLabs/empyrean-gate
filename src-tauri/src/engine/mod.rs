@@ -2536,6 +2536,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                         rt.reseed_walks(fresh_seed());
                     }
                     patch_rt = Some(rt);
+                    *state.patch_landed.lock() = Some((id.clone(), built_epoch, None));
                     live_patch_id = Some(id);
                     state.status.lock().patch_error = None;
                 }
@@ -2552,6 +2553,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                         outgoing_standby = None;
                         let _ = engine.set_patch_shader(None);
                     }
+                    *state.patch_landed.lock() = Some((id, built_epoch, Some(message.clone())));
                     state.status.lock().patch_error = Some(message);
                 }
             }

@@ -4,6 +4,7 @@
 //! WebSocket client of the local server.
 
 pub mod addressing;
+pub mod agent;
 pub mod audio;
 pub mod autostart;
 pub mod config;

@@ -637,6 +637,10 @@ pub struct SharedState {
     /// id): the engine hands the fork the source's running timers and phases
     /// when it installs it, so the swap does not show (plans/now-playing-patch.md).
     pub patch_fork: Mutex<Option<(String, String)>>,
+    /// The last patch build the engine finished for air, as (patch id, the
+    /// `patch_epoch` it was built at, its error): an agent that saved or
+    /// activated a patch waits on this to learn whether it built.
+    pub patch_landed: Mutex<Option<(String, u32, Option<String>)>>,
     /// Explicit renderer changes bump this so the engine can snapshot the
     /// outgoing bus before applying the new layer stack or patch.
     pub render_transition_epoch: AtomicU64,
@@ -853,6 +857,7 @@ impl SharedState {
             config_epoch: AtomicU32::new(0),
             patch_epoch: AtomicU32::new(0),
             patch_fork: Mutex::new(None),
+            patch_landed: Mutex::new(None),
             render_transition_epoch: AtomicU64::new(0),
             ready_take_epoch: AtomicU64::new(0),
             transition_min_secs: AtomicU32::new(0),

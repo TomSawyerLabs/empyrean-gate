@@ -73,25 +73,11 @@ pub fn validate(doc: &str) -> String {
             return json!({ "ok": false, "errors": ["not a patch"] }).to_string();
         }
     };
-    if doc.format > empyrean_patch::PATCH_FORMAT {
-        return json!({
-            "ok": false,
-            "errors": [format!("patch format {} is newer than this build understands", doc.format)],
-        })
-        .to_string();
-    }
-    match empyrean_patch::validate::validate(&doc) {
-        Err(errors) => json!({
-            "ok": false,
-            "errors": errors.iter().map(|e| e.to_string()).collect::<Vec<_>>(),
-        })
-        .to_string(),
-        // Validation passing is not the whole story: codegen has its own
-        // limits (parameter slab size, not-yet-renderable kinds).
-        Ok(_) => match empyrean_patch::codegen::compile(&doc) {
-            Ok(_) => json!({ "ok": true }).to_string(),
-            Err(e) => json!({ "ok": false, "errors": [e] }).to_string(),
-        },
+    let errors = empyrean_patch::validate::check(&doc);
+    if errors.is_empty() {
+        json!({ "ok": true }).to_string()
+    } else {
+        json!({ "ok": false, "errors": errors }).to_string()
     }
 }
 

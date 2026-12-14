@@ -512,8 +512,8 @@ fn prune() {
 // ---------------------------------------------------------------------------
 
 /// Render up to SHEET_COLS*SHEET_ROWS evenly-spaced frames into one RGB image.
-/// The array is drawn the way the operator sees it: spoke 0 at the top, pixel 0
-/// at the outer rim.
+/// The array is drawn the way the operator sees it: spoke 0 at the bottom,
+/// counter-clockwise, pixel 0 at the outer rim.
 fn contact_sheet(frames: &[Vec<u8>], spokes: usize, pixels: usize, inner: f32) -> Vec<u8> {
     let width = SHEET_COLS * CELL;
     let height = SHEET_ROWS * CELL;
@@ -530,15 +530,44 @@ fn contact_sheet(frames: &[Vec<u8>], spokes: usize, pixels: usize, inner: f32) -
         };
         let ox = (cell % SHEET_COLS) * CELL;
         let oy = (cell / SHEET_COLS) * CELL;
-        draw_frame(&mut img, width, ox, oy, &frames[idx], spokes, pixels, inner);
+        draw_frame(&mut img, width, CELL, ox, oy, &frames[idx], spokes, pixels, inner);
     }
     img
+}
+
+/// Frames drawn as rings, `cols` to a row, each `cell` px square, as one RGB
+/// image; returns it and its width. (The agents' `snapshot`.)
+pub(crate) fn ring_sheet(frames: &[&[u8]], spokes: usize, pixels: usize, inner: f32, cell: usize, cols: usize) -> (Vec<u8>, usize) {
+    let cols = cols.clamp(1, frames.len().max(1));
+    let rows = frames.len().div_ceil(cols).max(1);
+    let width = cols * cell;
+    let mut img = vec![0u8; width * rows * cell * 3];
+    for (n, rgb) in frames.iter().enumerate() {
+        draw_frame(&mut img, width, cell, (n % cols) * cell, (n / cols) * cell, rgb, spokes, pixels, inner);
+    }
+    (img, width)
+}
+
+/// An RGB image as PNG bytes.
+pub(crate) fn png_bytes(rgb: &[u8], width: usize) -> anyhow::Result<Vec<u8>> {
+    let height = (rgb.len() / 3 / width.max(1)) as u32;
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width as u32, height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(rgb)?;
+        writer.finish()?;
+    }
+    Ok(out)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn draw_frame(
     img: &mut [u8],
     img_width: usize,
+    cell: usize,
     ox: usize,
     oy: usize,
     rgb: &[u8],
@@ -546,7 +575,7 @@ fn draw_frame(
     pixels: usize,
     inner: f32,
 ) {
-    let center = CELL as f32 / 2.0;
+    let center = cell as f32 / 2.0;
     let scale = center * 0.95;
     for s in 0..spokes {
         let theta = (s as f32 / spokes as f32) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
@@ -572,7 +601,7 @@ fn draw_frame(
                 for dx in 0..2 {
                     let x = cx as isize + dx;
                     let y = cy as isize + dy;
-                    if x < 0 || y < 0 || x >= CELL as isize || y >= CELL as isize {
+                    if x < 0 || y < 0 || x >= cell as isize || y >= cell as isize {
                         continue;
                     }
                     let dst = ((oy + y as usize) * img_width + ox + x as usize) * 3;
@@ -586,12 +615,7 @@ fn draw_frame(
 }
 
 fn write_png(path: &std::path::Path, rgb: &[u8], width: u32) -> anyhow::Result<()> {
-    let height = (rgb.len() / 3) as u32 / width;
-    let file = std::fs::File::create(path)?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(rgb)?;
+    std::fs::write(path, png_bytes(rgb, width as usize)?)?;
     Ok(())
 }
 
