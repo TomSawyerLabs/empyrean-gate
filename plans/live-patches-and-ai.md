@@ -69,9 +69,9 @@ where this plan says otherwise.
   straight to air, with tests that nothing swaps in until it has compiled and
   warmed up; games and DOOM stay modes over the patch; AI curator yes, off by
   default, capped.
-- 2026-12-13: voice is a text field plus the OS's built-in dictation
-  (Windows voice typing, iOS keyboard dictation), not our own
-  speech-to-text.
+- 2026-12-13: voice is a 🎤 button on the text field, transcribed on the
+  Gate machine like T3 Code does (transcribe.cpp); Win+H was too awkward.
+  An experimental API is acceptable.
 
 ## Target model
 
@@ -144,16 +144,23 @@ offer the same tools with the same names, schemas and descriptions.
 
 ### C.3 Talking to it
 
-- **A text field** in the Agents panel on every operator surface (Gate
-  machine, iPad, phone with admin). Voice comes from the device's own
-  dictation into that field: Windows voice typing (Win+H) on the Gate
-  machine, the keyboard's microphone on iPhone and iPad. Nothing of ours
-  touches audio, and the person sees and can fix the words before sending.
-- The field must stay a real text input (a React Aria `TextField` wraps
-  one), or the OS's dictation can't type into it. Enter sends; the field
-  says "Win+H to talk" on Windows.
-- Later, only if dictation proves too slow or poor in a loud room: a
-  `trait Transcriber` with local whisper.cpp on the Gate machine's GPU.
+- **A text field with a 🎤 button** in the Agents panel on every operator
+  surface (Gate machine, iPad, phone with admin). Tap to talk, tap again
+  (or silence) to stop; the words land in the field to read, fix and send.
+  The field stays a real text input, so OS dictation (Win+H, the iOS
+  keyboard mic) also works.
+- Done the way T3 Code does it (`~/git/t3code`, `apps/web/src/speech`,
+  `apps/server/src/speech`): the browser captures 16 kHz mono Float32 PCM
+  (`getUserMedia` + an AudioWorklet) and streams it over the WS to the
+  backend, which transcribes locally with **transcribe.cpp**
+  (github.com/handy-computer/transcribe.cpp, MIT, ggml; official Rust
+  binding `transcribe-cpp`; Vulkan, CUDA and CPU backends), with Silero VAD
+  to drop silence. T3 Code's default model is Parakeet Unified English 0.6B
+  (GGUF from huggingface.co/handy-computer), downloaded on first use.
+- Seam: `trait Transcriber` with that one backend. On-device, so it works
+  when the venue's internet is poor and no audio leaves the machine.
+- GPU: start on the CPU backend so the show keeps the GPU; try Vulkan only
+  if CPU is too slow, watching the hitch meter.
 
 ### C.4 The panel
 
@@ -198,9 +205,9 @@ offer the same tools with the same names, schemas and descriptions.
        GoldenRose) and Video-layer parity.
 3. [ ] **Agents, typed** (C.1, C.2, C.4, C.5, C.6): key in Settings → Access →
        AI, sessions, tools, panel.
-4. [ ] **Voice** (C.3): the dictation hint, focus and send behaviour of the
-       text field, checked with Win+H on the Gate machine and dictation on
-       an iPhone in a loud room. (Folds into step 3 if it stays this small.)
+4. [ ] **Voice** (C.3): 🎤 button, PCM over WS, transcribe.cpp + Silero VAD
+       on the Gate machine; checked on the Gate machine and an iPhone in a
+       loud room.
 5. [ ] **Everything holds a patch**: Ready, show list (replaces show
        playlists), recordings, idle rotation (B.3). Old configs convert on load.
 6. [ ] **Operator parity**: node on/off with the layer toggle envelope; Live
@@ -224,9 +231,15 @@ offer the same tools with the same names, schemas and descriptions.
 - Random already has Walk and Smooth modes (Brownian with pull-back,
   Perlin over time), so a separate `walk` node would duplicate it; step 1
   adds drift on exposed knobs and an `autopilot` node only.
-- Windows voice typing (Win+H) needs the online speech recognition
-  privacy setting on and an internet connection; the agent needs internet
-  anyway.
+- Windows STT APIs (2026-12-13): `Windows.Media.SpeechRecognition` needs
+  MSIX package identity ("Unpackaged apps cannot use these APIs"), and this
+  app is an unpackaged self-updating exe; `Microsoft.Windows.AI.Speech` is
+  experimental (Windows App SDK experimental, 24H2+, CPU or NPU) and
+  Windows-only; Edge's on-device Web Speech is Canary/Dev behind a flag.
+  transcribe.cpp covers every device from one place, so it wins.
+- Win+H (Windows voice typing) needs the online speech recognition privacy
+  setting and internet; it stays available through the text field, not as
+  the main path.
 
 ## Progress
 
@@ -248,6 +261,6 @@ None open. (Answered 2026-12-13, see Decisions.)
 - Don't let an agent change show-level controls or bypass the build/guard
   path to air.
 - Don't use an always-on mic for commands.
-- Don't build our own speech-to-text unless OS dictation fails at a show.
+- Don't send audio to a cloud speech service; transcription stays on the Gate machine.
 - Don't remove the stack path before a full show has run on patches.
 - Don't add a new tab for agents; it's a drawer.
