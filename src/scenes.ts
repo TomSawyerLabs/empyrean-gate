@@ -1,5 +1,6 @@
 import type { LayerCfg } from "./types";
-import scenes from "../crates/empyrean-patch/src/scenes.json";
+// The attribute is for Node, which loads this file in the Playwright tests.
+import scenes from "../crates/empyrean-patch/src/scenes.json" with { type: "json" };
 
 export interface ScenePreset {
   id: string;
