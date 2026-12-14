@@ -123,10 +123,29 @@ pub enum Category {
     Debug,
 }
 
+impl Category {
+    /// The id in [`palette_json`] and the agent guide.
+    pub fn id(self) -> &'static str {
+        match self {
+            Category::Input => "input",
+            Category::ScalarOp => "scalar",
+            Category::Generator => "generator",
+            Category::FieldOp => "field",
+            Category::Combine => "combine",
+            Category::Texture => "texture",
+            Category::Sink => "sink",
+            Category::Code => "code",
+            Category::Debug => "debug",
+        }
+    }
+}
+
 /// Where the palette shows a kind: grouped by what a person reaches for, not
 /// by how it evaluates (that is [`Category`]). Serialized as the lowercase
-/// ids in [`palette_json`]; the editor holds each group's label, icon and
-/// order (patch-web `src/groups.ts`).
+/// ids in [`palette_json`]. Each group's label and blurb are here, for the
+/// agent guide; the editor holds them too, with its icons and layout
+/// (patch-web `src/groups.ts`, checked against [`Group::label`] and
+/// [`Group::blurb`] by a test there).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
     /// `controls`: time, sliders and the crew's master controls.
@@ -186,6 +205,50 @@ impl Group {
             Group::Structure => "structure",
         }
     }
+
+    /// What the palette calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Controls => "Controls",
+            Group::Live => "Live input",
+            Group::Media => "Media",
+            Group::Shape => "Shape a signal",
+            Group::Motion => "Motion",
+            Group::Events => "Events",
+            Group::Blocks => "Building blocks",
+            Group::Patterns => "Patterns",
+            Group::Color => "Color & space",
+            Group::Draw => "Draw streams",
+            Group::Structure => "Structure",
+        }
+    }
+
+    /// What the group is for, in a phrase.
+    pub fn blurb(self) -> &'static str {
+        match self {
+            Group::Controls => "Time, sliders and the crew's master controls",
+            Group::Live => "Music, phone motion, touch, taps, strokes and PRO DJ LINK",
+            Group::Media => "Video, pictures and clips",
+            Group::Shape => "Arithmetic and shaping of one number",
+            Group::Motion => "Numbers that move on their own, steady or at random",
+            Group::Events => "Count, latch, delay and merge triggers; turn them into effects",
+            Group::Blocks => "Plain fields to build a look from",
+            Group::Patterns => "Finished looks, each a whole pattern on its own",
+            Group::Color => "Colour, measure, combine and move fields",
+            Group::Draw => "Paint strokes and effects onto the array",
+            Group::Structure => "Output, sub-patches, code, notes and debug taps",
+        }
+    }
+}
+
+/// The palette groups in order, as JSON `[{"id", "label", "blurb"}]`.
+pub fn groups_json() -> serde_json::Value {
+    serde_json::json!(
+        Group::ALL
+            .iter()
+            .map(|g| serde_json::json!({ "id": g.id(), "label": g.label(), "blurb": g.blurb() }))
+            .collect::<Vec<_>>()
+    )
 }
 
 /// A remark on the canvas: text in `NodeInst::text`, no ports, never run.
@@ -442,17 +505,6 @@ pub fn split_layer(kind: &str, name: &str) -> Option<(&'static str, u32)> {
 pub fn palette_json() -> serde_json::Value {
     use serde_json::json;
     let shape = |s: Shape| serde_json::to_value(s).expect("shape serializes");
-    let category = |c: Category| match c {
-        Category::Input => "input",
-        Category::ScalarOp => "scalar",
-        Category::Generator => "generator",
-        Category::FieldOp => "field",
-        Category::Combine => "combine",
-        Category::Texture => "texture",
-        Category::Sink => "sink",
-        Category::Code => "code",
-        Category::Debug => "debug",
-    };
     let ports = |ports: &[PortDef]| {
         ports
             .iter()
@@ -476,7 +528,7 @@ pub fn palette_json() -> serde_json::Value {
                 let mut entry = json!({
                     "id": t.id,
                     "label": t.label,
-                    "category": category(t.category),
+                    "category": t.category.id(),
                     "group": t.group.id(),
                     "description": t.description,
                     // Whether "Convert to Code" is offered (see `convert`).

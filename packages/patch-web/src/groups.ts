@@ -1,7 +1,7 @@
 // The palette's groups: which group each node kind is in comes from the
-// registry (crate `registry::Group`); what a group is called, what it is for,
-// its order and how the palette lays it out live here, for the editor and for
-// the agent guide alike.
+// registry (crate `registry::Group`), as do each group's label, blurb and
+// order (the agent guide's); a test holds these to the crate's. How the
+// palette lays a group out lives only here.
 
 import type { PatchGroup, PatchNodeType } from "./types";
 

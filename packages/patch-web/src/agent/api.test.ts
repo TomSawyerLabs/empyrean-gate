@@ -5,7 +5,6 @@ import { loadPatchCore, type PatchCore } from "../runtime/core";
 import { GATE_GEOMETRY } from "../runtime/index";
 import type { PatchDoc } from "../types";
 import { createPatchApi, type PatchHost } from "./api";
-import { agentGuide } from "./guide";
 import { patchTools } from "./tools";
 
 // The real patch core (run `bun run build:wasm` first).
@@ -48,7 +47,7 @@ const SIMPLE: PatchDoc = {
 
 describe("agentGuide", () => {
   test("documents every node type, every shape, and the Code node", () => {
-    const guide = agentGuide(core, { playground: "https://example.org/playground" });
+    const guide = core.agentGuide({ playground: "https://example.org/playground" });
     for (const t of core.registry) expect(guide).toContain(`### \`${t.id}\``);
     for (const s of core.shapes) expect(guide).toContain(`**\`${s.id}\`**`);
     expect(guide).toContain("## The Code node");
@@ -60,7 +59,7 @@ describe("agentGuide", () => {
   });
 
   test("its examples are patches the core accepts", () => {
-    const guide = agentGuide(core);
+    const guide = core.agentGuide();
     const blocks = [...guide.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => JSON.parse(m[1]!));
     expect(blocks.length).toBeGreaterThanOrEqual(2);
     const [doc, codeNode] = blocks as [PatchDoc, PatchDoc["nodes"][number]];
@@ -75,7 +74,7 @@ describe("agentGuide", () => {
   });
 
   test("brief leaves the node reference out", () => {
-    expect(agentGuide(core, { brief: true })).not.toContain("## Node reference");
+    expect(core.agentGuide({ brief: true })).not.toContain("## Node reference");
   });
 });
 

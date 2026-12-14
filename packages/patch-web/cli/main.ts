@@ -13,7 +13,6 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createPatchApi } from "../src/agent/api";
-import { agentGuide } from "../src/agent/guide";
 import { patchLink } from "../src/agent/link";
 import { exportPatch } from "../src/editor/files";
 import { fileHost, headlessRuntime, loadCore, PLAYGROUND, readPatch, WEBGPU_HINT } from "./host";
@@ -67,7 +66,7 @@ async function main(argv: string[]): Promise<number> {
   const core = await loadCore();
   switch (command) {
     case "guide":
-      process.stdout.write(agentGuide(core, { brief: values.brief, playground: PLAYGROUND }));
+      process.stdout.write(core.agentGuide({ brief: values.brief, playground: PLAYGROUND }));
       return 0;
     case "nodes": {
       const api = createPatchApi(fileHost(core, null));

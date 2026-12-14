@@ -3,7 +3,7 @@
 // its JSON answers into types.
 
 import init, * as wasm from "../../wasm/patch.js";
-import type { CodeReference, PatchDoc, PatchNodeType, PatchShapeDef } from "../types";
+import type { CodeReference, PatchDoc, PatchGroup, PatchNodeType, PatchShapeDef } from "../types";
 
 export type { PatchSim, PreparedPatch } from "../../wasm/patch.js";
 
@@ -33,6 +33,47 @@ export interface Limits {
   maxMediaBytes: number;
 }
 
+/** A palette group's name and purpose (the crate's `registry::Group`). */
+export interface GroupInfo {
+  id: PatchGroup;
+  label: string;
+  blurb: string;
+}
+
+/** What changes in the agent guide from one host to the next. */
+export interface GuideOptions {
+  /** How the reader reaches the tools, in one paragraph of markdown (the
+   * playground: WebMCP and `window.empyrean`; the CLI: its MCP server). */
+  access?: string;
+  /** Where the playground is, for links. */
+  playground?: string;
+  /** Leave out the node reference (for a short overview). */
+  brief?: boolean;
+}
+
+/** A node type in brief, as an agent lists them. */
+export interface NodeSummary {
+  kind: string;
+  label: string;
+  category: PatchNodeType["category"];
+  group: PatchGroup;
+  description: string;
+  /** `name:shape`. */
+  inputs: string[];
+  outputs: string[];
+  params: string[];
+}
+
+/** A tool every host offers its agents (crate `agent::tools`). */
+export interface AgentToolDef {
+  name: string;
+  title: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  /** Changes nothing. */
+  read_only: boolean;
+}
+
 export interface PatchCore {
   registry: PatchNodeType[];
   /** What a Code node body may use (helpers, structs, globals, CPU builtins). */
@@ -53,6 +94,21 @@ export interface PatchCore {
   migrate(doc: PatchDoc): PatchDoc;
   /** The gate's own pre-flight check: `[]` when the patch can run. */
   validate(doc: PatchDoc): string[];
+  /** The palette groups, in order. */
+  groups: GroupInfo[];
+  /** Every node type in brief, in registry order. */
+  nodeSummaries: NodeSummary[];
+  /** The tools every host offers its agents, in order. */
+  agentTools: AgentToolDef[];
+  /** The guide an agent reads first, as markdown. */
+  agentGuide(options?: GuideOptions): string;
+  /** `doc` with the edit operations applied (see `agent/edit.ts`); throws
+   * `op <n> (<name>): <reason>` on the first that cannot apply. */
+  applyOps(doc: PatchDoc, ops: unknown): PatchDoc;
+  /** `doc` with each picture replaced by `kept:<n> bytes`. */
+  withoutMedia(doc: PatchDoc): PatchDoc;
+  /** `doc` with the pictures `withoutMedia` left out put back from `open`. */
+  restoreMedia(doc: PatchDoc, open: PatchDoc | null): PatchDoc;
   /** Compile a patch for an array of `spokes` × `pixels`; throws the
    * validation/codegen message when it cannot run. */
   createSim(doc: PatchDoc, spokes: number, pixels: number, innerOverOuter: number): wasm.PatchSim;
@@ -87,6 +143,21 @@ export function loadPatchCore(wasmBytes?: BufferSource): Promise<PatchCore> {
     },
     createSim(doc, spokes, pixels, innerOverOuter) {
       return new wasm.PatchSim(JSON.stringify(doc), spokes, pixels, innerOverOuter);
+    },
+    groups: JSON.parse(wasm.groups()) as GroupInfo[],
+    nodeSummaries: JSON.parse(wasm.nodeSummaries()) as NodeSummary[],
+    agentTools: JSON.parse(wasm.agentTools()) as AgentToolDef[],
+    agentGuide(options = {}) {
+      return wasm.agentGuide(JSON.stringify(options));
+    },
+    applyOps(doc, ops) {
+      return JSON.parse(wasm.applyOps(JSON.stringify(doc), JSON.stringify(ops))) as PatchDoc;
+    },
+    withoutMedia(doc) {
+      return JSON.parse(wasm.withoutMedia(JSON.stringify(doc))) as PatchDoc;
+    },
+    restoreMedia(doc, open) {
+      return JSON.parse(wasm.restoreMedia(JSON.stringify(doc), open ? JSON.stringify(open) : "")) as PatchDoc;
     },
   }));
   return loading;

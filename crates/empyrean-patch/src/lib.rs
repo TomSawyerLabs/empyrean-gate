@@ -10,6 +10,7 @@
 //! Design doc: `plans/node-graph.md`.
 
 pub mod abi;
+pub mod agent;
 pub mod audio;
 pub mod code;
 pub mod codegen;

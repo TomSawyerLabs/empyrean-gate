@@ -4,15 +4,13 @@
 // playground, the gate app and the command-line server each provide a host;
 // `tools.ts` turns this into tool definitions (WebMCP, MCP).
 
-import { groupOf } from "../groups";
-import type { PatchCore } from "../runtime/core";
+import type { GuideOptions, PatchCore } from "../runtime/core";
 import type { Geometry } from "../runtime/gpu";
 import type { CaptureOptions, CapturedFrame } from "../runtime/index";
 import { contactSheet, encodePng, frameStats, renderRing, type FrameStats } from "../runtime/ring";
 import type { PatchDoc, PatchNodeType } from "../types";
 import { parsePatchFile } from "../editor/files";
-import { applyOps, arranged, type PatchOp } from "./edit";
-import { agentGuide, nodeSummary, type GuideOptions } from "./guide";
+import { arranged, type PatchOp } from "./edit";
 import { patchLink } from "./link";
 
 export interface PatchHost {
@@ -64,10 +62,6 @@ export interface SetResult {
   id: string | null;
 }
 
-/** A media data URL left out of `getPatch` (they run to hundreds of KB):
- * send it back as is and the picture is kept. */
-const KEPT = "kept:";
-
 export type PatchApi = ReturnType<typeof createPatchApi>;
 
 export function createPatchApi(host: PatchHost) {
@@ -89,7 +83,10 @@ export function createPatchApi(host: PatchHost) {
   const apply = async (doc: PatchDoc, asNew: boolean, arrange: boolean): Promise<SetResult> => {
     // Through the file parser: fills what a hand-written document leaves out
     // (positions, names, exposed) the way the gate's loader does.
-    let next = restoreMedia(parsePatchFile(JSON.stringify(doc)), host.getPatch());
+    // Pictures `getPatch` left out (they run to hundreds of KB) come back
+    // from the open patch.
+    const open = host.getPatch();
+    let next = core.restoreMedia(parsePatchFile(JSON.stringify(doc)), open);
     if (arrange || next.nodes.every((n) => n.pos[0] === 0 && n.pos[1] === 0)) next = arranged(next);
     next = core.migrate(next);
     const errors = core.validate(next);
@@ -99,6 +96,8 @@ export function createPatchApi(host: PatchHost) {
   };
 
   return {
+    /** The patch core it runs on. */
+    core,
     /** Whether `snapshot` can work here (something renders). */
     canSnapshot: host.capture !== undefined,
     /** Whether `link` can work here (there is a playground to open). */
@@ -106,14 +105,14 @@ export function createPatchApi(host: PatchHost) {
 
     /** The guide to making patterns, as markdown. */
     guide(options: GuideOptions = {}): string {
-      return agentGuide(core, { ...host.guide, ...options });
+      return core.agentGuide({ ...host.guide, ...options });
     },
 
     /** Every node type, briefly; or those of one palette group or category. */
     nodeTypes(groupOrCategory?: string) {
-      return core.registry
-        .filter((t) => !groupOrCategory || groupOf(t).id === groupOrCategory || t.category === groupOrCategory)
-        .map(nodeSummary);
+      return core.nodeSummaries.filter(
+        (t) => !groupOrCategory || t.group === groupOrCategory || t.category === groupOrCategory,
+      );
     },
 
     /** The full definitions (ports, params, ranges, descriptions). */
@@ -131,10 +130,11 @@ export function createPatchApi(host: PatchHost) {
 
     preset,
 
-    /** The open patch. Pictures are left out unless `media` (see `KEPT`). */
+    /** The open patch. Pictures are left out as `kept:<n> bytes` unless
+     * `media`; sent back unchanged, they are kept. */
     getPatch(media = false): PatchDoc | null {
       const doc = host.getPatch();
-      return doc && !media ? withoutMedia(doc) : doc;
+      return doc && !media ? core.withoutMedia(doc) : doc;
     },
 
     validate(doc: PatchDoc): string[] {
@@ -154,7 +154,7 @@ export function createPatchApi(host: PatchHost) {
 
     /** Edit the open patch in place (see `PatchOp`). */
     edit(ops: PatchOp[], options: { arrange?: boolean } = {}): Promise<SetResult> {
-      return apply(applyOps(current(), ops), false, options.arrange ?? false);
+      return apply(core.applyOps(current(), ops), false, options.arrange ?? false);
     },
 
     /** Open a copy of a built-in preset as a new patch. */
@@ -192,36 +192,5 @@ export function createPatchApi(host: PatchHost) {
       if (!base) throw new Error("This host has no playground to link to.");
       return patchLink(doc ?? current(), base);
     },
-  };
-}
-
-function withoutMedia(doc: PatchDoc): PatchDoc {
-  return {
-    ...doc,
-    nodes: doc.nodes.map((n) => ({
-      ...n,
-      ...(n.media ? { media: `${KEPT}${n.media.length} bytes` } : {}),
-      ...(n.sub ? { sub: withoutMedia(n.sub) } : {}),
-    })),
-  };
-}
-
-/** Put back pictures `withoutMedia` left out, from the open patch's nodes of
- * the same id. A `kept:` with nothing to restore is dropped. */
-function restoreMedia(doc: PatchDoc, open: PatchDoc | null): PatchDoc {
-  const had = new Map<string, PatchDoc["nodes"][number]>();
-  for (const n of open?.nodes ?? []) had.set(n.id, n);
-  return {
-    ...doc,
-    nodes: doc.nodes.map((n) => {
-      const before = had.get(n.id);
-      let next = n;
-      if (n.media?.startsWith(KEPT)) {
-        const { media: _drop, ...rest } = n;
-        next = before?.media ? { ...rest, media: before.media } : rest;
-      }
-      if (n.sub) next = { ...next, sub: restoreMedia(n.sub, before?.sub ?? null) };
-      return next;
-    }),
   };
 }

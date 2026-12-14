@@ -145,6 +145,75 @@ pub fn convert_to_code(doc: &str, id: &str) -> Result<String, JsError> {
     Ok(serde_json::to_string(&doc).expect("patch serializes"))
 }
 
+/// A document as it is, not upgraded: for the agent helpers below, which
+/// change only what they are asked to.
+fn parse_raw(json: &str) -> Result<PatchDoc, JsError> {
+    serde_json::from_str(json).map_err(|e| JsError::new(&format!("not a patch: {e}")))
+}
+
+fn doc_json(doc: &PatchDoc) -> String {
+    serde_json::to_string(doc).expect("patch serializes")
+}
+
+/// The palette groups in order, as JSON `[{"id", "label", "blurb"}]`.
+#[wasm_bindgen]
+pub fn groups() -> String {
+    empyrean_patch::registry::groups_json().to_string()
+}
+
+/// The guide an agent reads first (`empyrean_patch::agent::guide`), as
+/// markdown. `options` is JSON `{ access?, playground?, brief? }`.
+#[wasm_bindgen(js_name = agentGuide)]
+pub fn agent_guide(options: &str) -> Result<String, JsError> {
+    let options: empyrean_patch::agent::guide::GuideOptions =
+        serde_json::from_str(options).map_err(|e| JsError::new(&format!("guide options: {e}")))?;
+    Ok(empyrean_patch::agent::guide::agent_guide(&options))
+}
+
+/// Every node type in brief, as an agent lists them: JSON
+/// `[{ kind, label, category, group, description, inputs, outputs, params }]`.
+#[wasm_bindgen(js_name = nodeSummaries)]
+pub fn node_summaries() -> String {
+    let all: Vec<_> = empyrean_patch::registry::TYPES
+        .iter()
+        .map(empyrean_patch::agent::guide::node_summary)
+        .collect();
+    serde_json::Value::Array(all).to_string()
+}
+
+/// The tools every host offers its agents, as JSON
+/// `[{ name, title, description, input_schema, read_only }]`.
+#[wasm_bindgen(js_name = agentTools)]
+pub fn agent_tools() -> String {
+    serde_json::to_string(&empyrean_patch::agent::tools::tools()).expect("tools serialize")
+}
+
+/// `doc` with the edit operations `ops` (a JSON list) applied; throws
+/// `op <n> (<name>): <reason>` on the first that cannot apply.
+#[wasm_bindgen(js_name = applyOps)]
+pub fn apply_ops(doc: &str, ops: &str) -> Result<String, JsError> {
+    let ops: serde_json::Value = serde_json::from_str(ops).map_err(|e| JsError::new(&format!("ops: {e}")))?;
+    let next = empyrean_patch::agent::ops::apply_ops(&parse_raw(doc)?, &ops).map_err(|e| JsError::new(&e))?;
+    Ok(doc_json(&next))
+}
+
+/// `doc` with each picture replaced by `kept:<n> bytes`.
+#[wasm_bindgen(js_name = withoutMedia)]
+pub fn without_media(doc: &str) -> Result<String, JsError> {
+    Ok(doc_json(&empyrean_patch::agent::media::without_media(&parse_raw(doc)?)))
+}
+
+/// `doc` with the pictures `withoutMedia` left out put back from `open`
+/// (the patch the agent read; empty when none is open).
+#[wasm_bindgen(js_name = restoreMedia)]
+pub fn restore_media(doc: &str, open: &str) -> Result<String, JsError> {
+    let open = if open.is_empty() { None } else { Some(parse_raw(open)?) };
+    Ok(doc_json(&empyrean_patch::agent::media::restore_media(
+        &parse_raw(doc)?,
+        open.as_ref(),
+    )))
+}
+
 /// Effect kinds in GPU-id order, by their serde (wire) names.
 #[wasm_bindgen]
 pub fn effect_kinds() -> String {

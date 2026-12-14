@@ -230,6 +230,36 @@ offer the same tools with the same names, schemas and descriptions.
          from the first run.
 3. [ ] **(current)** **Agents, typed** (C.1, C.2, C.4, C.5, C.6): key in Settings → Access →
        AI, sessions, tools, panel.
+       Sub-steps (2026-12-14):
+       - [x] 3a. `empyrean_patch::agent`: the edit ops
+         (`PatchOp`, `apply_ops`), hiding and restoring media, node
+         summaries, the guide, and the shared tool definitions (name, title,
+         description, input schema, read-only). The palette groups' labels
+         and blurbs move into the crate (TS `GROUPS` checked against them
+         by a test). wasm exports; the TS `applyOps`, `agentGuide` and
+         `patchTools` call them, and the TS tests keep passing. Arranging
+         stays with the host: dagre in the browser, a small layered layout
+         in the crate for the gate.
+       - [ ] 3b. **(current)** Gate backend `agent` module: `ai` config (key, model,
+         caps) kept machine-local (never mirrored, never in a client's
+         snapshot; the UI sees only whether a key is set);
+         `trait AgentModel` + `AnthropicMessages` (raw HTTP over the
+         existing `reqwest`, streaming SSE, adaptive thinking, effort,
+         cache on the system prompt and tools, server-side refusal
+         fallback); the manual tool loop; the shared tools on the patch
+         store, plus `list_patches`, `build` and `put_on_air`; `snapshot`
+         from the engine's own renderer.
+       - [ ] 3c. Sessions and policy: one target per session, two sessions
+         never share one; straight to air by default through Fork & edit
+         live, with one-tap undo; nothing reaches Program until built and
+         warmed up (tests); the flash guard; per-session and per-night
+         caps; the transcript, credited to the agent.
+       - [ ] 3d. The Agents drawer on Patch and Live (rows: target, status,
+         last line, Undo, Stop) and the key field in Settings → Access → AI
+         (write-only). Admin clients may ask; the agent edits in the
+         backend, so loopback-only patch editing stays as it is.
+       Ready holds a stack until step 5, so until then a new patch lands in
+       the library and "put it on" takes it to air.
 4. [ ] **Voice** (C.3): 🎤 button, PCM over WS, transcribe.cpp + Silero VAD
        on the Gate machine; checked on the Gate machine and an iPhone in a
        loud room.
@@ -318,6 +348,12 @@ offer the same tools with the same names, schemas and descriptions.
       converted to built-in presets (`c28d1c7`), reversible speeds
       (`5d495d4`); 2f, `engine-smoke --stacks`: every scene and the default
       stack within 0.09 of a code value of its patch.
+- [x] 2026-12-14: 3a, `empyrean_patch::agent` (ops, media, guide, tools,
+      arrange) with wasm exports; patch-web's agent API calls them and its
+      `guide.ts` is gone. The crate's guide matched the TS one byte for byte
+      except knob ranges, which now print as written (`0.1`, not
+      `0.10000000149011612`). Crate (212), patch-web (226) and root (243)
+      tests pass.
 
 ## Open questions
 

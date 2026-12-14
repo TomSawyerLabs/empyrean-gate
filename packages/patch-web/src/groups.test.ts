@@ -17,6 +17,10 @@ test("every kind's group is one the editor knows, and every group is used", () =
   for (const g of GROUPS) expect(used, `no kind is in ${g.id}`).toContain(g.id);
 });
 
+test("the editor's groups are the core's: same order, labels and blurbs", () => {
+  expect(GROUPS.map(({ id, label, blurb }) => ({ id, label, blurb }))).toEqual(core.groups);
+});
+
 test("grouped keeps palette order and every kind once", () => {
   const groups = grouped(core.registry);
   expect(groups.map((g) => g.group.id)).toEqual(GROUPS.map((g) => g.id));
