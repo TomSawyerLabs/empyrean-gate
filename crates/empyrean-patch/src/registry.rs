@@ -650,6 +650,8 @@ const EFFECT_KINDS: &[&str] = &[
 
 /// Shared description of a generator's integrated `speed`.
 const SPEED: &str = "Animation rate, integrated into a phase (× the gate's master speed) so changes never jump; 0 freezes the motion.";
+/// [`SPEED`] for a generator whose motion can run backwards.
+const SPEED_BOTH_WAYS: &str = "Animation rate, integrated into a phase (× the gate's master speed) so changes never jump; 0 freezes the motion, negative runs it backwards.";
 
 /// Shared color-mapping knobs used by every generator that owns its palette.
 const HUE: ParamDef = num(
@@ -2055,7 +2057,7 @@ pub const TYPES: &[NodeType] = &[
                 1.0,
                 "Feature density: higher makes smaller, busier clouds.",
             ),
-            rate("speed", "Speed", 0.0, 4.0, 1.0, SPEED),
+            rate("speed", "Speed", -4.0, 4.0, 1.0, SPEED_BOTH_WAYS),
             num(
                 "threshold",
                 "Threshold",
@@ -2095,7 +2097,7 @@ pub const TYPES: &[NodeType] = &[
                 1.0,
                 "Ring density across the radius.",
             ),
-            rate("speed", "Speed", 0.0, 4.0, 1.0, SPEED),
+            rate("speed", "Speed", -4.0, 4.0, 1.0, SPEED_BOTH_WAYS),
             num(
                 "sharpness",
                 "Sharpness",
@@ -2174,7 +2176,7 @@ pub const TYPES: &[NodeType] = &[
                 1.0,
                 "Feature density: higher makes smaller, busier clouds.",
             ),
-            rate("speed", "Speed", 0.0, 4.0, 1.0, SPEED),
+            rate("speed", "Speed", -4.0, 4.0, 1.0, SPEED_BOTH_WAYS),
             num(
                 "hue",
                 "Hue",
@@ -2325,7 +2327,7 @@ pub const TYPES: &[NodeType] = &[
                 1.0,
                 "Wave density: higher makes smaller blobs.",
             ),
-            rate("speed", "Speed", 0.0, 4.0, 1.0, SPEED),
+            rate("speed", "Speed", -4.0, 4.0, 1.0, SPEED_BOTH_WAYS),
             HUE,
             HUE_RANGE,
             SATURATION,
@@ -2499,10 +2501,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "speed",
                 "Speed",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "Breathing rate, integrated (× master speed): at 1 a breath takes about 6.3 s; 0 holds.",
+                "Breathing rate, integrated (× master speed): at 1 a breath takes about 6.3 s; 0 holds; negative runs it backwards.",
             ),
             num(
                 "floor",
@@ -2552,10 +2554,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "speed",
                 "Speed",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "Colour rotation rate, integrated (× master speed); 0 holds still.",
+                "Colour rotation rate, integrated (× master speed); 0 holds still; negative runs it backwards.",
             ),
             num(
                 "hue",
@@ -2622,10 +2624,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "speed",
                 "Speed",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "Rotation rate, integrated (× master speed); 0 holds still.",
+                "Rotation rate, integrated (× master speed); 0 holds still; negative runs it backwards.",
             ),
             HUE,
             num(
@@ -2681,7 +2683,7 @@ pub const TYPES: &[NodeType] = &[
                 1.0,
                 "Overall wave-density multiplier.",
             ),
-            rate("speed", "Speed", 0.0, 4.0, 1.0, SPEED),
+            rate("speed", "Speed", -4.0, 4.0, 1.0, SPEED_BOTH_WAYS),
             HUE,
             HUE_RANGE,
             SATURATION,
@@ -2721,7 +2723,7 @@ pub const TYPES: &[NodeType] = &[
                 1.0,
                 "Noise scale around the ring: higher gives more, narrower tongues.",
             ),
-            rate("speed", "Speed", 0.0, 4.0, 1.0, SPEED),
+            rate("speed", "Speed", -4.0, 4.0, 1.0, SPEED_BOTH_WAYS),
             num(
                 "hue",
                 "Hue",
@@ -2982,10 +2984,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "drift",
                 "Drift",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "Rotation rate of the trace, integrated (× master speed); 0 holds still.",
+                "Rotation rate of the trace, integrated (× master speed); 0 holds still; negative runs it backwards.",
             ),
             HUE,
             num(
@@ -3032,10 +3034,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "drift",
                 "Drift",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "Rotation rate of the bars, integrated (× master speed); 0 holds still.",
+                "Rotation rate of the bars, integrated (× master speed); 0 holds still; negative runs it backwards.",
             ),
             HUE,
             num(
@@ -3094,10 +3096,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "speed",
                 "Speed",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "How fast light flows through the blades and the orbs breathe, integrated (× master speed); 0 holds still.",
+                "How fast light flows through the blades and the orbs breathe, integrated (× master speed); 0 holds still; negative runs it backwards.",
             ),
             HUE,
             num(
@@ -3156,10 +3158,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "speed",
                 "Speed",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "How fast the dust drifts and the Man and Temple pulse, integrated (× master speed); 0 holds still.",
+                "How fast the dust drifts and the Man and Temple pulse, integrated (× master speed); 0 holds still; negative runs it backwards.",
             ),
             BRIGHTNESS,
         ],
@@ -3208,10 +3210,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "speed",
                 "Speed",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "How fast the blocks shimmer and the dust drifts, integrated (× master speed); 0 holds still.",
+                "How fast the blocks shimmer and the dust drifts, integrated (× master speed); 0 holds still; negative runs it backwards.",
             ),
             BRIGHTNESS,
         ],
@@ -3260,10 +3262,10 @@ pub const TYPES: &[NodeType] = &[
             rate(
                 "speed",
                 "Speed",
-                0.0,
+                -4.0,
                 4.0,
                 1.0,
-                "How fast the rose turns and the seeds spiral, integrated (× master speed); 0 holds still.",
+                "How fast the rose turns and the seeds spiral, integrated (× master speed); 0 holds still; negative runs it backwards.",
             ),
             HUE,
             HUE_RANGE,
