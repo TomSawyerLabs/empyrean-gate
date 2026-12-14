@@ -33,7 +33,8 @@ use std::time::{Duration, Instant};
 
 /// Lines of transcript a session keeps for the panel.
 const TRANSCRIPT: usize = 60;
-/// Least time between two streaming updates of one session to the clients.
+/// Least time between two updates of one session's streamed words to the
+/// clients.
 const BROADCAST_EVERY: Duration = Duration::from_millis(150);
 
 static SYSTEM: LazyLock<String> = LazyLock::new(gate_guide);
@@ -429,6 +430,9 @@ pub fn ask(state: &Arc<SharedState>, session: Option<u32>, text: &str, who: &str
         }
         let words = format!("{}\n\n{prompt}", context(toolbox));
         let on = |p: Progress| {
+            // Streamed words are throttled; a step (a tool starting or
+            // ending, a note) always shows, however quickly the next follows.
+            let step = !matches!(p, Progress::Text(_));
             {
                 let mut info = session.info.lock();
                 match p {
@@ -449,7 +453,7 @@ pub fn ask(state: &Arc<SharedState>, session: Option<u32>, text: &str, who: &str
             }
             let due = {
                 let mut last = session.last_broadcast.lock();
-                let due = last.elapsed() >= BROADCAST_EVERY;
+                let due = step || last.elapsed() >= BROADCAST_EVERY;
                 if due {
                     *last = Instant::now();
                 }

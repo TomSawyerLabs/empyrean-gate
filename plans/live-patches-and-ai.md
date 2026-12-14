@@ -321,9 +321,15 @@ offer the same tools with the same names, schemas and descriptions.
   needs `SharedState` and the real patches dir. Covered by the first live
   run on the Gate machine.
 
-- Nothing has called the real Claude API yet: the loop and the stream are
-  tested on a scripted model and recorded events. A live run needs the key
-  and a yes (it is billed).
+- First live run (2026-12-14, headless debug backend on noook, Intel UHD
+  GPU, throwaway config): "a slow, calm blue spiral" from nothing went
+  through set_patch → put_on_air (off-air check passed on the GPU) →
+  snapshot in 24 s for $0.31. A second agent's "a little faster" on that
+  patch forked it onto air in its place, and Undo put the original back
+  ($0.08). The Gate machine itself is still to do, with its own key.
+- The session's 150 ms broadcast throttle hid quick tool steps (a
+  put_on_air never showed); now only streamed words are throttled.
+- A WS client's hello needs a `client_id`, or the server denies it.
 
 - The Messages API takes images but no audio (2026-12-13), hence local STT.
 - The repo is public, so a compiled-in key would ship in every release.
