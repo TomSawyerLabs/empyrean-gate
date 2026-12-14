@@ -243,6 +243,24 @@ export class PreparedPatch {
 }
 
 /**
+ * The guide an agent reads first (`empyrean_patch::agent::guide`), as
+ * markdown. `options` is JSON `{ access?, playground?, brief? }`.
+ */
+export function agentGuide(options: string): string;
+
+/**
+ * The tools every host offers its agents, as JSON
+ * `[{ name, title, description, input_schema, read_only }]`.
+ */
+export function agentTools(): string;
+
+/**
+ * `doc` with the edit operations `ops` (a JSON list) applied; throws
+ * `op <n> (<name>): <reason>` on the first that cannot apply.
+ */
+export function applyOps(doc: string, ops: string): string;
+
+/**
  * What a Code node body may use (`reference::Reference` as JSON): the
  * shader lib's helpers with docs, its structs and globals, and the CPU
  * tier's builtins. Feeds the editor's completion and hover docs.
@@ -263,6 +281,11 @@ export function convertToCode(doc: string, id: string): string;
 export function effect_kinds(): string;
 
 /**
+ * The palette groups in order, as JSON `[{"id", "label", "blurb"}]`.
+ */
+export function groups(): string;
+
+/**
  * Sizes the host needs to allocate its GPU buffers and build its UI.
  */
 export function limits(): string;
@@ -275,6 +298,12 @@ export function limits(): string;
 export function migrate(doc: string): string;
 
 /**
+ * Every node type in brief, as an agent lists them: JSON
+ * `[{ kind, label, category, group, description, inputs, outputs, params }]`.
+ */
+export function nodeSummaries(): string;
+
+/**
  * The built-in starter patches (`GET /patch/presets`), as a JSON array.
  */
 export function presets(): string;
@@ -284,6 +313,12 @@ export function presets(): string;
  * node, port and param carries a `description`.
  */
 export function registry(): string;
+
+/**
+ * `doc` with the pictures `withoutMedia` left out put back from `open`
+ * (the patch the agent read; empty when none is open).
+ */
+export function restoreMedia(doc: string, open: string): string;
 
 /**
  * The JSON Schema (draft 2020-12) of a patch document, as a JSON string:
@@ -305,17 +340,27 @@ export function shapes(): string;
  */
 export function validate(doc: string): string;
 
+/**
+ * `doc` with each picture replaced by `kept:<n> bytes`.
+ */
+export function withoutMedia(doc: string): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_patchsim_free: (a: number, b: number) => void;
     readonly __wbg_preparedpatch_free: (a: number, b: number) => void;
+    readonly agentGuide: (a: number, b: number) => [number, number, number, number];
+    readonly agentTools: () => [number, number];
+    readonly applyOps: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly codeReference: () => [number, number];
     readonly convertToCode: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly effect_kinds: () => [number, number];
+    readonly groups: () => [number, number];
     readonly limits: () => [number, number];
     readonly migrate: (a: number, b: number) => [number, number, number, number];
+    readonly nodeSummaries: () => [number, number];
     readonly patchsim_apply: (a: number, b: number) => [number, number];
     readonly patchsim_audio: (a: number) => [number, number];
     readonly patchsim_codeLines: (a: number) => [number, number];
@@ -368,14 +413,16 @@ export interface InitOutput {
     readonly preparedpatch_wgsl: (a: number) => [number, number];
     readonly presets: () => [number, number];
     readonly registry: () => [number, number];
+    readonly restoreMedia: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly schema: () => [number, number];
     readonly shapes: () => [number, number];
     readonly validate: (a: number, b: number) => [number, number];
+    readonly withoutMedia: (a: number, b: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;
 }

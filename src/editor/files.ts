@@ -83,8 +83,10 @@ function parsePatchValue(raw: unknown, depth: number): PatchDoc {
           node: String(x.node ?? ""),
           param: String(x.param ?? ""),
           label: String(x.label ?? ""),
+          ...(typeof x.drift === "number" && x.drift > 0 ? { drift: x.drift } : {}),
         }))
       : [],
+    ...(typeof r.walk_speed === "number" && r.walk_speed !== 1 ? { walk_speed: r.walk_speed } : {}),
   };
 }
 

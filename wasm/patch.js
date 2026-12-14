@@ -700,6 +700,81 @@ export class PreparedPatch {
 if (Symbol.dispose) PreparedPatch.prototype[Symbol.dispose] = PreparedPatch.prototype.free;
 
 /**
+ * The guide an agent reads first (`empyrean_patch::agent::guide`), as
+ * markdown. `options` is JSON `{ access?, playground?, brief? }`.
+ * @param {string} options
+ * @returns {string}
+ */
+export function agentGuide(options) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.agentGuide(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The tools every host offers its agents, as JSON
+ * `[{ name, title, description, input_schema, read_only }]`.
+ * @returns {string}
+ */
+export function agentTools() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.agentTools();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
+ * `doc` with the edit operations `ops` (a JSON list) applied; throws
+ * `op <n> (<name>): <reason>` on the first that cannot apply.
+ * @param {string} doc
+ * @param {string} ops
+ * @returns {string}
+ */
+export function applyOps(doc, ops) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(doc, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(ops, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.applyOps(ptr0, len0, ptr1, len1);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
  * What a Code node body may use (`reference::Reference` as JSON): the
  * shader lib's helpers with docs, its structs and globals, and the CPU
  * tier's builtins. Feeds the editor's completion and hover docs.
@@ -768,6 +843,23 @@ export function effect_kinds() {
 }
 
 /**
+ * The palette groups in order, as JSON `[{"id", "label", "blurb"}]`.
+ * @returns {string}
+ */
+export function groups() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.groups();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
  * Sizes the host needs to allocate its GPU buffers and build its UI.
  * @returns {string}
  */
@@ -813,6 +905,24 @@ export function migrate(doc) {
 }
 
 /**
+ * Every node type in brief, as an agent lists them: JSON
+ * `[{ kind, label, category, group, description, inputs, outputs, params }]`.
+ * @returns {string}
+ */
+export function nodeSummaries() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.nodeSummaries();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
  * The built-in starter patches (`GET /patch/presets`), as a JSON array.
  * @returns {string}
  */
@@ -844,6 +954,36 @@ export function registry() {
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
+ * `doc` with the pictures `withoutMedia` left out put back from `open`
+ * (the patch the agent read; empty when none is open).
+ * @param {string} doc
+ * @param {string} open
+ * @returns {string}
+ */
+export function restoreMedia(doc, open) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(doc, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(open, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.restoreMedia(ptr0, len0, ptr1, len1);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -903,6 +1043,32 @@ export function validate(doc) {
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * `doc` with each picture replaced by `kept:<n> bytes`.
+ * @param {string} doc
+ * @returns {string}
+ */
+export function withoutMedia(doc) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(doc, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.withoutMedia(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
 function __wbg_get_imports() {

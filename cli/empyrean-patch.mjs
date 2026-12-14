@@ -5812,42 +5812,6 @@ import { writeFileSync as writeFileSync3 } from "node:fs";
 import { resolve as resolve3 } from "node:path";
 import { parseArgs } from "node:util";
 
-// src/groups.ts
-var GROUPS = [
-  { id: "controls", label: "Controls", blurb: "Time, sliders and the crew's master controls", layout: "list" },
-  { id: "live", label: "Live input", blurb: "Music, phone motion, touch, taps, strokes and PRO DJ LINK", layout: "list" },
-  { id: "media", label: "Media", blurb: "Video, pictures and clips", layout: "list" },
-  { id: "shape", label: "Shape a signal", blurb: "Arithmetic and shaping of one number", layout: "list" },
-  { id: "motion", label: "Motion", blurb: "Numbers that move on their own, steady or at random", layout: "list" },
-  { id: "events", label: "Events", blurb: "Count, latch, delay and merge triggers; turn them into effects", layout: "list" },
-  { id: "blocks", label: "Building blocks", blurb: "Plain fields to build a look from", layout: "grid" },
-  { id: "patterns", label: "Patterns", blurb: "Finished looks, each a whole pattern on its own", layout: "grid" },
-  { id: "color", label: "Color & space", blurb: "Colour, measure, combine and move fields", layout: "list" },
-  { id: "draw", label: "Draw streams", blurb: "Paint strokes and effects onto the array", layout: "list" },
-  { id: "structure", label: "Structure", blurb: "Output, sub-patches, code, notes and debug taps", layout: "list" }
-], BY_ID = new Map(GROUPS.map((g) => [g.id, g])), FALLBACK = {
-  input: "live",
-  scalar: "shape",
-  generator: "patterns",
-  field: "color",
-  combine: "color",
-  texture: "media",
-  sink: "structure",
-  code: "structure",
-  debug: "structure"
-};
-function groupOf(t) {
-  return BY_ID.get(t.group ?? FALLBACK[t.category]) ?? BY_ID.get(FALLBACK[t.category]);
-}
-function grouped(types) {
-  let by = /* @__PURE__ */ new Map;
-  for (let t of types) {
-    let id = groupOf(t).id;
-    by.set(id, [...by.get(id) ?? [], t]);
-  }
-  return GROUPS.filter((g) => by.has(g.id)).map((group) => ({ group, types: by.get(group.id) }));
-}
-
 // src/runtime/ring.ts
 function renderRing(rgb, geometry, options = {}) {
   let size = Math.max(16, Math.round(options.size ?? 512)), [br, bg, bb] = options.background ?? [0, 0, 0], { spokes, pixels, innerOverOuter } = geometry, acc = new Float32Array(size * size * 3), radiusPx = size / 2 * 0.96, span = radiusPx * (1 - innerOverOuter), drawn = Math.max(Math.min(32, pixels), Math.min(pixels, Math.round(span / 1.3))), spacing = span / Math.max(drawn - 1, 1), dotPx = Math.max(2, spacing * 3), reach = Math.ceil(dotPx / 2), center = size / 2;
@@ -6004,7 +5968,6 @@ function round(v) {
 
 // src/types.ts
 var PATCH_FORMAT = 7;
-var MAX_CODE_BYTES = 8192, MAX_CODE_PORTS = 16;
 
 // src/editor/files.ts
 function exportPatch(doc) {
@@ -6058,8 +6021,10 @@ function parsePatchValue(raw, depth) {
     exposed: Array.isArray(r.exposed) ? r.exposed.map((x) => ({
       node: String(x.node ?? ""),
       param: String(x.param ?? ""),
-      label: String(x.label ?? "")
-    })) : []
+      label: String(x.label ?? ""),
+      ...typeof x.drift === "number" && x.drift > 0 ? { drift: x.drift } : {}
+    })) : [],
+    ...typeof r.walk_speed === "number" && r.walk_speed !== 1 ? { walk_speed: r.walk_speed } : {}
   };
 }
 
@@ -8079,343 +8044,9 @@ function arrangeDoc(doc, sizes = /* @__PURE__ */ new Map) {
 }
 
 // src/agent/edit.ts
-var OP_NAMES = [
-  "add_node",
-  "remove_node",
-  "set_layers",
-  "set_params",
-  "set_code",
-  "rename_node",
-  "connect",
-  "disconnect",
-  "set_info",
-  "expose",
-  "unexpose"
-];
-function port(ref, what) {
-  if (typeof ref === "string") {
-    let dot = ref.lastIndexOf(".");
-    if (dot <= 0 || dot === ref.length - 1)
-      throw Error(`${what} "${ref}" is not "node.port"`);
-    return { node: ref.slice(0, dot), port: ref.slice(dot + 1) };
-  }
-  if (!ref || typeof ref.node !== "string" || typeof ref.port !== "string")
-    throw Error(`${what} must be "node.port" or { node, port }`);
-  return { node: ref.node, port: ref.port };
-}
-function node(doc, id) {
-  let n = doc.nodes.find((x) => x.id === id);
-  if (!n)
-    throw Error(`no node "${id}" (nodes: ${doc.nodes.map((x) => x.id).join(", ") || "none"})`);
-  return n;
-}
-function layers(value) {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 8)
-    throw Error("layers must be a whole number from 1 to 8");
-  return value;
-}
-function freeId(doc) {
-  let taken = new Set(doc.nodes.map((n) => n.id));
-  for (let k = doc.nodes.length + 1;; k++)
-    if (!taken.has(`n${k}`))
-      return `n${k}`;
-}
-function placement(doc, added) {
-  if (doc.nodes.length === 0)
-    return [40, 40];
-  let right = Math.max(...doc.nodes.map((n) => n.pos[0])), top = Math.min(...doc.nodes.map((n) => n.pos[1]));
-  return [right + 260, top + added * 140];
-}
-function applyOps(doc, ops, arrange = !1) {
-  if (!Array.isArray(ops))
-    throw Error("ops must be a list of operations");
-  let next = structuredClone(doc), added = 0;
-  return ops.forEach((o, i) => {
-    try {
-      applyOne(next, o, () => placement(next, added++));
-    } catch (e) {
-      let name = o && typeof o === "object" && "op" in o ? String(o.op) : "?";
-      throw Error(`op ${i} (${name}): ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }), arrange ? arranged(next) : next;
-}
 function arranged(doc) {
   let at = arrangeDoc(doc);
   return { ...doc, nodes: doc.nodes.map((n) => ({ ...n, pos: at.get(n.id) ?? n.pos })) };
-}
-function applyOne(doc, o, place) {
-  switch (o?.op) {
-    case "add_node": {
-      if (typeof o.kind !== "string" || !o.kind)
-        throw Error("needs a kind");
-      let id = o.id ?? freeId(doc);
-      if (doc.nodes.some((n) => n.id === id))
-        throw Error(`a node "${id}" already exists`);
-      doc.nodes.push({
-        id,
-        kind: o.kind,
-        name: o.name ?? "",
-        params: { ...o.params ?? {} },
-        pos: o.pos ?? place(),
-        ...o.code ? { code: structuredClone(o.code) } : {},
-        ...o.sub ? { sub: structuredClone(o.sub) } : {},
-        ...o.layers !== void 0 && layers(o.layers) > 1 ? { layers: layers(o.layers) } : {}
-      });
-      return;
-    }
-    case "set_layers": {
-      let n = node(doc, o.node), count = layers(o.layers), dropped = (name) => {
-        let k = /^[A-Za-z_]+?([0-9]+)$/.exec(name)?.[1];
-        return k !== void 0 && Number(k) > count;
-      };
-      doc.edges = doc.edges.filter((e) => !(e.to.node === n.id && dropped(e.to.port)));
-      for (let k of Object.keys(n.params))
-        if (dropped(k))
-          delete n.params[k];
-      if (doc.exposed = doc.exposed.filter((x) => !(x.node === n.id && dropped(x.param))), count > 1)
-        n.layers = count;
-      else
-        delete n.layers;
-      return;
-    }
-    case "remove_node": {
-      node(doc, o.node), doc.nodes = doc.nodes.filter((n) => n.id !== o.node), doc.edges = doc.edges.filter((e) => e.from.node !== o.node && e.to.node !== o.node), doc.exposed = doc.exposed.filter((x) => x.node !== o.node);
-      return;
-    }
-    case "set_params": {
-      let n = node(doc, o.node);
-      if (!o.params || typeof o.params !== "object")
-        throw Error("needs params");
-      for (let [k, v] of Object.entries(o.params))
-        if (v === null)
-          delete n.params[k];
-        else if (typeof v === "number" && Number.isFinite(v))
-          n.params[k] = v;
-        else
-          throw Error(`param "${k}" must be a finite number or null`);
-      return;
-    }
-    case "set_code": {
-      let n = node(doc, o.node);
-      if (!n.code)
-        throw Error(`"${o.node}" is a ${n.kind} node, not a Code node`);
-      n.code = { ...n.code, ...structuredClone(o.code) };
-      return;
-    }
-    case "rename_node": {
-      node(doc, o.node).name = String(o.name ?? "");
-      return;
-    }
-    case "connect": {
-      let from = port(o.from, "from"), to = port(o.to, "to");
-      node(doc, from.node), node(doc, to.node), doc.edges = doc.edges.filter((e) => !(e.to.node === to.node && e.to.port === to.port)), doc.edges.push({ from, to });
-      return;
-    }
-    case "disconnect": {
-      let to = port(o.to, "to"), from = o.from === void 0 ? null : port(o.from, "from"), before = doc.edges.length;
-      if (doc.edges = doc.edges.filter((e) => !(e.to.node === to.node && e.to.port === to.port && (!from || e.from.node === from.node && e.from.port === from.port))), doc.edges.length === before)
-        throw Error(`nothing is wired into ${to.node}.${to.port}`);
-      return;
-    }
-    case "set_info": {
-      if (o.name !== void 0)
-        doc.name = String(o.name);
-      if (o.description !== void 0)
-        doc.description = String(o.description);
-      return;
-    }
-    case "expose": {
-      node(doc, o.node), doc.exposed = doc.exposed.filter((x) => !(x.node === o.node && x.param === o.param));
-      let drift = o.drift === void 0 ? 0 : Number(o.drift);
-      if (!Number.isFinite(drift) || drift < 0 || drift > 1)
-        throw Error("drift is 0..1");
-      doc.exposed.push({ node: o.node, param: o.param, label: o.label ?? o.param, ...drift > 0 ? { drift } : {} });
-      return;
-    }
-    case "unexpose": {
-      doc.exposed = doc.exposed.filter((x) => !(x.node === o.node && x.param === o.param));
-      return;
-    }
-    default:
-      throw Error(`unknown op (one of: ${OP_NAMES.join(", ")})`);
-  }
-}
-
-// src/agent/guide.ts
-function nodeSummary(t) {
-  return {
-    kind: t.id,
-    label: t.label,
-    category: t.category,
-    group: groupOf(t).id,
-    description: t.description ?? "",
-    inputs: t.inputs.map((p) => `${p.name}:${p.shape}`),
-    outputs: t.outputs.map((p) => `${p.name}:${p.shape}`),
-    params: t.params.map((p) => p.name)
-  };
-}
-function pretty(value, indent = "", width = 100) {
-  let flat = inline(value);
-  if (flat.length + indent.length <= width || value === null || typeof value !== "object")
-    return flat;
-  let inner = indent + "  ";
-  if (Array.isArray(value))
-    return `[
-${value.map((v) => inner + pretty(v, inner, width)).join(`,
-`)}
-${indent}]`;
-  return `{
-${Object.entries(value).filter(([, v]) => v !== void 0).map(([k, v]) => `${inner}${JSON.stringify(k)}: ${pretty(v, inner, width)}`).join(`,
-`)}
-${indent}}`;
-}
-function inline(value) {
-  if (Array.isArray(value))
-    return `[${value.map(inline).join(", ")}]`;
-  if (value && typeof value === "object") {
-    let entries = Object.entries(value).filter(([, v]) => v !== void 0);
-    return entries.length ? `{ ${entries.map(([k, v]) => `${JSON.stringify(k)}: ${inline(v)}`).join(", ")} }` : "{}";
-  }
-  return JSON.stringify(value);
-}
-var INTERNAL_HELPERS = /* @__PURE__ */ new Set(["finish", "mod289v3", "mod289v4", "permute4", "taylor_inv_sqrt4"]);
-function firstSentence(doc) {
-  let m = /^(.+?[.!?])(\s|$)/s.exec(doc.trim());
-  return (m ? m[1] : doc.trim()).replace(/\s+/g, " ");
-}
-function range(p) {
-  if (typeof p.kind === "object")
-    return p.kind.select.map((label, i) => `${i} = ${label}`).join(", ");
-  return `${p.min} … ${p.max}`;
-}
-function modeNote(t, p) {
-  if (!p.when)
-    return "";
-  let select = t.params.find((q) => q.name === p.when.param), options = select && typeof select.kind === "object" ? select.kind.select : [], names = p.when.values.map((v) => options[v] ?? String(v));
-  return `(only when \`${p.when.param}\` is ${names.join(" or ")})`;
-}
-function nodeReference(t) {
-  let lines = [`### \`${t.id}\` — ${t.label}`, ""];
-  if (t.description)
-    lines.push(t.description, "");
-  if (t.inputs.length) {
-    lines.push("Inputs:");
-    for (let p of t.inputs)
-      lines.push(`- \`${p.name}\` (${p.shape})${p.description ? ` — ${p.description}` : ""} ${modeNote(t, p)}`.trimEnd());
-    lines.push("");
-  }
-  if (t.outputs.length) {
-    lines.push("Outputs:");
-    for (let p of t.outputs)
-      lines.push(`- \`${p.name}\` (${p.shape})${p.description ? ` — ${p.description}` : ""} ${modeNote(t, p)}`.trimEnd());
-    lines.push("");
-  }
-  if (t.params.length) {
-    lines.push("| Param | Range | Default | |", "| --- | --- | --- | --- |");
-    for (let p of t.params) {
-      let notes = [
-        p.description ?? "",
-        typeof p.kind === "object" ? "(select; not wirable)" : "",
-        p.integrate ? "(a rate: integrated over time)" : "",
-        modeNote(t, p)
-      ].filter(Boolean).join(" ");
-      lines.push(`| \`${p.name}\` | ${range(p)} | ${p.default} | ${notes.replace(/\|/g, "\\|")} |`);
-    }
-    lines.push("");
-  }
-  return lines.join(`
-`);
-}
-var EXAMPLE = {
-  format: 5,
-  id: "",
-  name: "Slow rainbow",
-  description: "A rainbow that turns slowly, brighter on the beat.",
-  nodes: [
-    { id: "aud", kind: "audio", name: "", params: {}, pos: [0, 0] },
-    { id: "bow", kind: "rainbow", name: "", params: { speed: 0.2, turns: 1 }, pos: [0, 0] },
-    { id: "out", kind: "output", name: "", params: {}, pos: [0, 0] }
-  ],
-  edges: [
-    { from: { node: "aud", port: "level" }, to: { node: "bow", port: "brightness" } },
-    { from: { node: "bow", port: "out" }, to: { node: "out", port: "in" } }
-  ],
-  exposed: [{ node: "bow", param: "turns", label: "Turns" }]
-};
-function agentGuide(core, options = {}) {
-  let { limits } = core, out = [], add = (...s) => out.push(...s), code = core.codeReference;
-  if (add("# Making patterns for the Empyrean Gate", "", "The Empyrean Gate is a ring of light hung over a dance floor: 64 spokes of 378 LEDs each (24,192 lights), arranged radially between an inner and an outer ring. A *pattern* is a **patch**: a graph of nodes whose wires carry numbers, events and whole fields of color, ending in one Output node whose input is the picture on the gate. The gate compiles a patch into a single GPU shader that runs once per LED every frame; the playground runs the very same compiler and shader in the browser, so a patch looks there as it will on the gate.", ""), options.access)
-    add("## How you reach the tools", "", options.access, "");
-  add("## Workflow", "", "1. Read this guide; skim the node types (`list_node_types`) and the presets (`list_presets`).", "2. Start from a preset close to the idea (`open_preset`, or `get_preset` to read one), or write a patch from scratch.", "3. Apply it (`set_patch`, or small changes to the open patch with `edit_patch`). A patch without the open patch's `id` opens as a new one; one with it (from `get_patch`) replaces it. A patch that does not validate is *not* applied; the errors say why.", "4. Look at it (`snapshot`: several frames over time, as pictures and numbers). Patterns move: look at more than one frame.", "5. Refine, look again. Name it and describe it (`edit_patch` with `set_info`).", "6. Hand it over: a link (`share_link`) opens it in anyone's playground. Sending it to the crew is the person's", "   decision: they press **Submit** in the playground themselves. Never try to submit on their behalf.", "", "The person may be editing the same patch in the editor while you work; `get_patch` before an edit if time has passed.", "Every change you make is one undo step in their editor.", ""), add("## The patch document", "", "A patch is JSON (the same file the gate saves and opens). Minimal example:", "", "```json", pretty(EXAMPLE), "```", "", `- \`format\`: ${limits.patchFormat} (current). Older documents are upgraded on the way in.`, "- `id`: leave empty for a new patch; the store assigns one.", "- `nodes[]`: `id` (unique in the patch, short: `bow`, `n3`), `kind` (a node type), `name` (a label, may be empty), `params` (knob values by param name; missing ones take the default), `pos` (canvas position; all `[0, 0]` or `arrange: true` lays the graph out for you), `collapsed: true` to show it minimized in the editor (looks only), and on a Blend `layers` (1..8, default 1): layer k > 1 adds the input `over{k}`, the select `mode{k}` and the knob `opacity{k}`, each applied in turn on top of the layers below. Stack several pictures in one Blend rather than chaining Blends.", "- `edges[]`: `{ from: { node, port }, to: { node, port } }`, from an output port to an input port. An input takes one wire.", "- `exposed[]`: knobs promoted to the gate's Control surface (phones on the dance floor can play them). An exposed number knob can also `drift` (0..1): while nobody plays it, the gate's autopilot walks it slowly around its set value (a rate never stalls or reverses; a whole-number param steps), so the patch keeps evolving for hours. Give a patch meant to run unattended two to four drifting knobs, and an `autopilot` node on its Blend layer opacities to bring layers in and out one at a time.", "- A Still image or Clip node carries its picture in `media` (a data URL); a Sub-patch node its document in `sub`; a Code node its ports and body in `code`.", `- Limits: at most ${limits.maxNodes} nodes and ${limits.maxEdges} edges.`, "", "**Every Number param is also an input port of the same name** (shape `scalar`): wire a scalar into it and the wire drives it; unwired, the knob value is used. Select params (a list of options, by index) are not wirable. Params marked *a rate* are speeds: the gate integrates them over time, so changing one never makes the picture jump.", "", "A patch has one `output` node (at most one; without it nothing shows), and the picture is what reaches its `in`.", "", "A `debug` node is for people looking inside a patch: wire any output into its `in` and the editor shows that wire live, large. It changes nothing on the gate and costs nothing there, so a patch may keep them; its `live` select (1) also shows it on the gate's Live tab during a show.", "", "**Blocks.** A patch used as a Sub-patch can take and hand on more than a picture: each `patch_in` node inside it is an input port of the Sub-patch, and each `patch_out` an output port, named by that node's `id` (its `name` is only the label). Their `shape` select (0 colour field, 1 grey field, 2 number, 3 event, 4 colour LEDs, 5 grey LEDs) sets what the port carries. Inside, wire from a `patch_in`'s `out` and into a `patch_out`'s `in`; outside, wire to and from the Sub-patch's ports by those ids. An unwired `patch_in` hands on its `default` (number or grey), black or no events, so the patch also runs on its own. A block with `patch_out`s needs no `output`.", ""), add("## Wire shapes", "");
-  for (let s of core.shapes)
-    add(`- **\`${s.id}\`** (${s.label}): ${s.description}`);
-  if (add("", "A wire connects ports of the same shape, plus two automatic adapters: `scalar` → `field_scalar` (a constant " + "field) and `field_scalar` → `field_color` (grayscale). An `any` port (a `debug` node's `in`) takes every wire.", "", "**Two domains.** Fields live on the *plane* (`field_*`: defined at every position, so Transform can move them) or on the *LEDs* (`led_*`: defined only at the gate's physical LEDs, such as `random_field`, or a Code node that reads `c.spoke` or `c.i`). A node fed LED data hands on LED data, and a field input takes either. The one exception is an input that reads its source at other positions: Transform's `in`, `render_texture`'s `in`, a Code node's input whose `x_at` the body calls, or any field input of a Code node that renders a texture. LED data can't go there; put a `resample` node in between, which turns it into a plane picture (the nearest LED, or a blend of the four around).", ""), add("## Inputs the gate provides", "", "Music drives most patterns. On the gate, `audio` follows the sound system and `dj_link` the DJ's decks (Pioneer PRO DJ LINK). In the playground (and in `snapshot`) a simulated DJ set stands in for both: two decks at 122 BPM mixing a crate of tracks, with rekordbox phrases (intro, up, chorus, down, outro, verse, bridge), fill-ins, loops, hot-cue jumps and crossfades, every `dj_link` output and event moving as the gate would read them, and a synthetic groove on `audio` that follows the set (a breakdown drops the kick; the visitor's microphone can replace it). Off the gate's network `dj_link.active` is 0 and the rest reads 0 (`mix` holds 0.5): fall back to `audio` there. `dj_link.bass` / `mid` / `treble` are rekordbox's 3-band analysis of the sounding track at its playhead (not the mixer's EQ); a gate with no audio interface feeds them to `audio`'s bands too. Taps and strokes on the gate's touch screens arrive through `effects_in` / `touch_dabs` (render them with `render_effects` / `render_points` and blend them over the picture, as most presets do, so people can play with the pattern).", ""), code) {
-    add("## The Code node", "", "When no node does what you want, write it: a `code` node declares its own ports and a body in **WGSL**.", "", "```json", pretty({
-      id: "swirl",
-      kind: "code",
-      name: "Swirl",
-      params: { twist: 1 },
-      pos: [0, 0],
-      code: {
-        inputs: [{ name: "twist", shape: "scalar", min: 0, max: 4, default: 1 }],
-        outputs: [{ name: "out", shape: "field_color", min: 0, max: 1, default: 0 }],
-        body: `let hue = fract(c.theta / TAU + c.r01 * twist + G.time * 0.05);
-out = vec4f(hsv2rgb(hue, 0.9, 1.0), 1.0);`
-      }
-    }), "```", "", "- **Two tiers, chosen by the ports.** With a field output it runs on the GPU once per LED: every output must be a field, and no input may be an event. With one `texture` output it runs on the GPU once per texture cell (below). With only scalar and event ports it runs on the CPU once per frame. Anything else is refused.", "- **Assign outputs, don't return them:** `out = …;`. Outputs start at zero; unassigned ones stay so.", "- A scalar input is a knob as well (its `min`/`max`/`default`; its value in the node's `params`).", `- Port names: letters, digits and \`_\`, starting with a letter, no \`__\`, not ending in \`_at\`. At most ${MAX_CODE_PORTS} ports each way; the body at most ${MAX_CODE_BYTES} bytes.`, "- Errors (parse, shader compile) are reported against your body's own lines: `validate_patch`, or `set_patch`'s `runtimeError`.", "", "**GPU tier** (a field output): the body is pasted into a WGSL function for one LED. `c` is this LED (`Ctx`, below). A field input `x` is the upstream field at this LED (`f32` for `field_scalar`, `vec4f` for `field_color`); `x_at(ctx)` samples it anywhere else (warps, offsets, blurs), which LED data can't feed. A body that reads `c.spoke` or `c.i` keys on the physical LED, so its outputs are LED data; key on `led_cell(c)` (the nearest LED to the position) instead to stay on the plane. A `field_color` output is a `vec4f`: RGB plus coverage in `.a` (how much it covers what is under it when blended). `G` (globals) and `AUDIO[0]` (the music: `level`, `bass`, `mid`, `treble`, `onset`, `beat_phase`, `bpm`) are readable; `return` is not allowed.", "", "**Texture output** (one `texture` output, nothing beside it): the body renders a square picture, run once " + "per cell, 128 × 128 unless the port says `resolution: 64` or `256` (cells a side: a cellular automaton's " + "cells are these, and 256 costs four times the runs of 128). `c` is the cell's centre (`c.pos`, `c.rn`, `c.theta`, `c.r01`; `c.spoke` and `c.i` are refused), the output is the cell's RGBA, and `out_at(uv)` (bilinear) and `out_cell(dx, dy)` (a neighbouring cell, exactly) read the texture as it was last frame, transparent at first and outside: cellular automata, reaction-diffusion, feedback (`out` stands for the output's name). Field inputs are read at the cells, so LED data needs a `resample` first; a `texture` input `x` is its colour at the cell, `x_at(uv)` anywhere. `pos_uv(c.pos)` is the cell's uv. Show it through `texture_sample` (or `texture_blur`, `texture_trails`).", "", "**CPU tier** (scalar/event ports only): a WGSL subset, interpreted: `let`/`var`, assignment, `if`/`else`, `for`/`while`/`loop`, `break`/`continue`/`return`; values are `f32` or `bool` only (no vectors, no `const`, `fn`, `struct` or `switch`). An event input reads true on the frame it fires; set an event output true to fire it. `dt` is seconds since the last frame, `state.<name>` keeps a number across frames. Every loop is bounded (10,000 steps a frame), so a body can never hang the gate.", "");
-    let fields = (name) => (code.structs.find((x) => x.name === name)?.fields ?? []).filter((f) => !f.name.startsWith("_")), ctx = fields("Ctx");
-    if (ctx.length) {
-      add("`c: Ctx`, this LED:", "");
-      for (let f of ctx)
-        add(`- \`c.${f.name}\`: ${f.type}${f.doc ? ` — ${f.doc}` : ""}`);
-      add("");
-    }
-    let globals = fields(code.globals.find((x) => x.name === "G")?.type);
-    if (globals.length) {
-      add("`G`, the frame's globals (read-only; many are the engine's own bookkeeping):", "");
-      for (let f of globals)
-        add(`- \`G.${f.name}\`: ${f.type}${f.doc ? ` — ${f.doc}` : ""}`);
-      add("");
-    }
-    let audio = fields("AudioU");
-    if (audio.length) {
-      add("`AUDIO[0]`, the first audio source (in the playground, the groove or the microphone):", "");
-      for (let f of audio)
-        add(`- \`AUDIO[0].${f.name}\`: ${f.type}${f.doc ? ` — ${f.doc}` : ""}`);
-      add("");
-    }
-    let consts = code.globals.filter((x) => /^(PI|TAU)$/.test(x.name));
-    if (consts.length)
-      add(`Constants: ${consts.map((x) => `\`${x.name}\``).join(", ")}.`, "");
-    let helpers = code.helpers.filter((f) => !INTERNAL_HELPERS.has(f.name));
-    if (helpers.length) {
-      add("Helper functions (GPU tier):", "");
-      for (let f of helpers)
-        add(`- \`${f.signature}\`${f.doc ? ` — ${firstSentence(f.doc)}` : ""}`);
-      add("");
-    }
-    if (code.cpu_builtins.length) {
-      add("Builtins on the CPU tier:", "");
-      for (let f of code.cpu_builtins)
-        add(`- \`${f.signature}\`${f.doc ? ` — ${firstSentence(f.doc)}` : ""}`);
-      add("");
-    }
-  }
-  if (add("## Making it look good on the gate", "", "- The ring is seen from below, in the dark, at a distance: bold shapes, motion and contrast read; fine detail smaller than a few LEDs does not. The spokes are far apart at the outer edge and close at the inner.", "- Leave some dark. A ring that is fully lit all the time flattens the room.", "- Let the music move it (audio level, bass, onsets, the beat phase) rather than only time.", "- Keep effects and strokes blended on top, so dancers can still play the gate.", ""), options.playground)
-    add("## Links", "", `A link opens a patch in anyone's playground: \`${options.playground}#patch=<data>\`, where \`<data>\` is the patch JSON percent-encoded (\`encodeURIComponent\`), or \`z\` followed by the JSON deflate-raw compressed and base64url-encoded (shorter; what \`share_link\` makes). The patch opens as a new entry in the visitor's own library; nothing is sent anywhere.`, "");
-  if (!options.brief) {
-    add("## Node reference", "");
-    for (let { group, types } of grouped(core.registry)) {
-      add(`## ${group.label}`, "", `${group.blurb}.`, "");
-      for (let t of types)
-        add(nodeReference(t));
-    }
-  }
-  return out.join(`
-`).replace(/\n{3,}/g, `
-
-`).trimEnd() + `
-`;
 }
 
 // src/agent/link.ts
@@ -8436,7 +8067,6 @@ async function patchLink(doc, base) {
 }
 
 // src/agent/api.ts
-var KEPT = "kept:";
 function createPatchApi(host) {
   let { core } = host, types = new Map(core.registry.map((t) => [t.id, t])), current = () => {
     let doc = host.getPatch();
@@ -8449,7 +8079,7 @@ function createPatchApi(host) {
       throw Error(`no preset "${name}" (presets: ${core.presets.map((x) => x.name).join(", ")})`);
     return structuredClone(p);
   }, apply = async (doc, asNew, arrange) => {
-    let next = restoreMedia(parsePatchFile(JSON.stringify(doc)), host.getPatch());
+    let open = host.getPatch(), next = core.restoreMedia(parsePatchFile(JSON.stringify(doc)), open);
     if (arrange || next.nodes.every((n) => n.pos[0] === 0 && n.pos[1] === 0))
       next = arranged(next);
     next = core.migrate(next);
@@ -8460,13 +8090,14 @@ function createPatchApi(host) {
     return { ok: error === null, errors: [], runtimeError: error, id: stored.id };
   };
   return {
+    core,
     canSnapshot: host.capture !== void 0,
     canLink: host.linkBase !== void 0,
     guide(options = {}) {
-      return agentGuide(core, { ...host.guide, ...options });
+      return core.agentGuide({ ...host.guide, ...options });
     },
     nodeTypes(groupOrCategory) {
-      return core.registry.filter((t) => !groupOrCategory || groupOf(t).id === groupOrCategory || t.category === groupOrCategory).map(nodeSummary);
+      return core.nodeSummaries.filter((t) => !groupOrCategory || t.group === groupOrCategory || t.category === groupOrCategory);
     },
     describe(kinds) {
       return kinds.map((k) => {
@@ -8482,7 +8113,7 @@ function createPatchApi(host) {
     preset,
     getPatch(media = !1) {
       let doc = host.getPatch();
-      return doc && !media ? withoutMedia(doc) : doc;
+      return doc && !media ? core.withoutMedia(doc) : doc;
     },
     validate(doc) {
       return core.validate(core.migrate(doc));
@@ -8492,7 +8123,7 @@ function createPatchApi(host) {
       return apply(doc, options.asNew ?? !same, options.arrange ?? !1);
     },
     edit(ops, options = {}) {
-      return apply(applyOps(current(), ops), !1, options.arrange ?? !1);
+      return apply(core.applyOps(current(), ops), !1, options.arrange ?? !1);
     },
     openPreset(name) {
       return apply({ ...preset(name), id: "" }, !0, !1);
@@ -8513,34 +8144,6 @@ function createPatchApi(host) {
         throw Error("This host has no playground to link to.");
       return patchLink(doc ?? current(), base);
     }
-  };
-}
-function withoutMedia(doc) {
-  return {
-    ...doc,
-    nodes: doc.nodes.map((n) => ({
-      ...n,
-      ...n.media ? { media: `${KEPT}${n.media.length} bytes` } : {},
-      ...n.sub ? { sub: withoutMedia(n.sub) } : {}
-    }))
-  };
-}
-function restoreMedia(doc, open) {
-  let had = /* @__PURE__ */ new Map;
-  for (let n of open?.nodes ?? [])
-    had.set(n.id, n);
-  return {
-    ...doc,
-    nodes: doc.nodes.map((n) => {
-      let before = had.get(n.id), next = n;
-      if (n.media?.startsWith(KEPT)) {
-        let { media: _drop, ...rest } = n;
-        next = before?.media ? { ...rest, media: before.media } : rest;
-      }
-      if (n.sub)
-        next = { ...next, sub: restoreMedia(n.sub, before?.sub ?? null) };
-      return next;
-    })
   };
 }
 
@@ -8929,6 +8532,39 @@ class PreparedPatch {
 }
 if (Symbol.dispose)
   PreparedPatch.prototype[Symbol.dispose] = PreparedPatch.prototype.free;
+function agentGuide(options) {
+  let deferred3_0, deferred3_1;
+  try {
+    let ptr0 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc), len0 = WASM_VECTOR_LEN, ret = wasm.agentGuide(ptr0, len0);
+    var ptr2 = ret[0], len2 = ret[1];
+    if (ret[3])
+      throw ptr2 = 0, len2 = 0, takeFromExternrefTable0(ret[2]);
+    return deferred3_0 = ptr2, deferred3_1 = len2, getStringFromWasm0(ptr2, len2);
+  } finally {
+    wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+  }
+}
+function agentTools() {
+  let deferred1_0, deferred1_1;
+  try {
+    let ret = wasm.agentTools();
+    return deferred1_0 = ret[0], deferred1_1 = ret[1], getStringFromWasm0(ret[0], ret[1]);
+  } finally {
+    wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+  }
+}
+function applyOps(doc, ops) {
+  let deferred4_0, deferred4_1;
+  try {
+    let ptr0 = passStringToWasm0(doc, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc), len0 = WASM_VECTOR_LEN, ptr1 = passStringToWasm0(ops, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc), len1 = WASM_VECTOR_LEN, ret = wasm.applyOps(ptr0, len0, ptr1, len1);
+    var ptr3 = ret[0], len3 = ret[1];
+    if (ret[3])
+      throw ptr3 = 0, len3 = 0, takeFromExternrefTable0(ret[2]);
+    return deferred4_0 = ptr3, deferred4_1 = len3, getStringFromWasm0(ptr3, len3);
+  } finally {
+    wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+  }
+}
 function codeReference() {
   let deferred1_0, deferred1_1;
   try {
@@ -8959,6 +8595,15 @@ function effect_kinds() {
     wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
   }
 }
+function groups() {
+  let deferred1_0, deferred1_1;
+  try {
+    let ret = wasm.groups();
+    return deferred1_0 = ret[0], deferred1_1 = ret[1], getStringFromWasm0(ret[0], ret[1]);
+  } finally {
+    wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+  }
+}
 function limits() {
   let deferred1_0, deferred1_1;
   try {
@@ -8980,6 +8625,15 @@ function migrate(doc) {
     wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
   }
 }
+function nodeSummaries() {
+  let deferred1_0, deferred1_1;
+  try {
+    let ret = wasm.nodeSummaries();
+    return deferred1_0 = ret[0], deferred1_1 = ret[1], getStringFromWasm0(ret[0], ret[1]);
+  } finally {
+    wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+  }
+}
 function presets() {
   let deferred1_0, deferred1_1;
   try {
@@ -8996,6 +8650,18 @@ function registry() {
     return deferred1_0 = ret[0], deferred1_1 = ret[1], getStringFromWasm0(ret[0], ret[1]);
   } finally {
     wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+  }
+}
+function restoreMedia(doc, open) {
+  let deferred4_0, deferred4_1;
+  try {
+    let ptr0 = passStringToWasm0(doc, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc), len0 = WASM_VECTOR_LEN, ptr1 = passStringToWasm0(open, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc), len1 = WASM_VECTOR_LEN, ret = wasm.restoreMedia(ptr0, len0, ptr1, len1);
+    var ptr3 = ret[0], len3 = ret[1];
+    if (ret[3])
+      throw ptr3 = 0, len3 = 0, takeFromExternrefTable0(ret[2]);
+    return deferred4_0 = ptr3, deferred4_1 = len3, getStringFromWasm0(ptr3, len3);
+  } finally {
+    wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
   }
 }
 function schema() {
@@ -9023,6 +8689,18 @@ function validate(doc) {
     return deferred2_0 = ret[0], deferred2_1 = ret[1], getStringFromWasm0(ret[0], ret[1]);
   } finally {
     wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+  }
+}
+function withoutMedia(doc) {
+  let deferred3_0, deferred3_1;
+  try {
+    let ptr0 = passStringToWasm0(doc, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc), len0 = WASM_VECTOR_LEN, ret = wasm.withoutMedia(ptr0, len0);
+    var ptr2 = ret[0], len2 = ret[1];
+    if (ret[3])
+      throw ptr2 = 0, len2 = 0, takeFromExternrefTable0(ret[2]);
+    return deferred3_0 = ptr2, deferred3_1 = len2, getStringFromWasm0(ptr2, len2);
+  } finally {
+    wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
   }
 }
 function __wbg_get_imports() {
@@ -9207,6 +8885,21 @@ function loadPatchCore(wasmBytes) {
     },
     createSim(doc, spokes, pixels, innerOverOuter) {
       return new PatchSim(JSON.stringify(doc), spokes, pixels, innerOverOuter);
+    },
+    groups: JSON.parse(groups()),
+    nodeSummaries: JSON.parse(nodeSummaries()),
+    agentTools: JSON.parse(agentTools()),
+    agentGuide(options = {}) {
+      return agentGuide(JSON.stringify(options));
+    },
+    applyOps(doc, ops) {
+      return JSON.parse(applyOps(JSON.stringify(doc), JSON.stringify(ops)));
+    },
+    withoutMedia(doc) {
+      return JSON.parse(withoutMedia(JSON.stringify(doc)));
+    },
+    restoreMedia(doc, open) {
+      return JSON.parse(restoreMedia(JSON.stringify(doc), open ? JSON.stringify(open) : ""));
     }
   })), loading;
 }
@@ -11805,7 +11498,7 @@ var _messageDesc = {
 }, $ZodError = $constructor("$ZodError", initializer), $ZodRealError = $constructor("$ZodError", initializer, void 0, {
   Parent: Error
 });
-function node2(obj, key, make) {
+function node(obj, key, make) {
   if (!Object.prototype.hasOwnProperty.call(obj, key))
     if (key === "__proto__")
       Object.defineProperty(obj, key, { value: make(), writable: !0, enumerable: !0, configurable: !0 });
@@ -11817,7 +11510,7 @@ function flattenError(error, mapper = (issue) => issue.message) {
   let fieldErrors = {}, formErrors = [];
   for (let sub of error.issues)
     if (sub.path.length > 0)
-      node2(fieldErrors, sub.path[0], () => []).push(mapper(sub));
+      node(fieldErrors, sub.path[0], () => []).push(mapper(sub));
     else
       formErrors.push(mapper(sub));
   return { formErrors, fieldErrors };
@@ -18195,151 +17888,21 @@ function djTool(host) {
 // src/agent/tools.ts
 var text = (value) => ({
   content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }]
-}), PATCH = {
-  type: "object",
-  description: "A patch document: { format, id, name, description, nodes: [{ id, kind, name, params, pos }], edges: [{ from: { node, port }, to: { node, port } }], exposed: [] }. See get_guide."
-}, NODE_ID = { type: "string", description: "A node's id in the patch." }, PORT = {
-  description: 'A port: "node.port" or { node, port }.',
-  anyOf: [
-    { type: "string" },
-    { type: "object", properties: { node: { type: "string" }, port: { type: "string" } }, required: ["node", "port"] }
-  ]
-}, OPS = {
-  type: "array",
-  description: "Operations, applied in order: add_node { kind, id?, name?, params?, code?, sub?, layers?, pos? }; remove_node { node }; set_layers { node, layers } (a Blend's layer count, 1..8; fewer drops the top layers and their wires); set_params { node, params: { name: number | null } } (null = back to the default); set_code { node, code: { inputs?, outputs?, body? } } (Code nodes); rename_node { node, name }; connect { from, to } (replaces what was wired into `to`); disconnect { to, from? }; set_info { name?, description? } (the patch's own); expose { node, param, label?, drift? } (drift 0..1: how far a number knob wanders on its own while nobody plays it) / unexpose { node, param }.",
-  items: {
-    type: "object",
-    required: ["op"],
-    properties: {
-      op: { enum: [...OP_NAMES] },
-      node: NODE_ID,
-      id: { type: "string" },
-      kind: { type: "string" },
-      name: { type: "string" },
-      description: { type: "string" },
-      params: { type: "object", additionalProperties: { type: ["number", "null"] } },
-      code: { type: "object" },
-      sub: { type: "object" },
-      layers: { type: "integer", minimum: 1, maximum: 8 },
-      pos: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
-      from: PORT,
-      to: PORT,
-      param: { type: "string" },
-      label: { type: "string" },
-      drift: { type: "number", minimum: 0, maximum: 1 }
-    }
-  }
-}, APPLY_NOTE = "A patch that does not validate is not applied: the result lists the errors. ok:false with a runtimeError means it was applied but could not render (e.g. a Code node's shader error). The change is one undo step in the person's editor.";
-function patchTools(api, extra = []) {
-  let tools = [
-    {
-      name: "get_guide",
-      title: "Read the guide",
-      description: "How to make patterns for the Empyrean Gate (a 64-spoke ring of 24,192 LEDs): the patch format, wire shapes, workflow, the Code node, and a reference for every node type. Read this first. `brief` leaves out the node reference.",
-      inputSchema: { type: "object", properties: { brief: { type: "boolean" } } },
-      annotations: { readOnlyHint: !0 },
-      execute: async (i) => text(i.brief ? api.guide({ brief: !0 }) : api.guide())
-    },
-    {
-      name: "list_node_types",
-      title: "List node types",
-      description: `Every node type in brief: kind, label, palette group, category, what it does, its ports (name:shape) and param names. Optionally only one palette group (${GROUPS.map((g) => g.id).join(", ")}) or one category (input, scalar, generator, field, combine, texture, code, sink).`,
-      inputSchema: { type: "object", properties: { group: { type: "string" }, category: { type: "string" } } },
-      annotations: { readOnlyHint: !0 },
-      execute: async (i) => text(api.nodeTypes(typeof i.group === "string" ? i.group : typeof i.category === "string" ? i.category : void 0))
-    },
-    {
-      name: "describe_node_types",
-      title: "Describe node types",
-      description: "Full definitions of the given node kinds: ports, params with ranges and defaults, descriptions.",
-      inputSchema: {
-        type: "object",
-        properties: { kinds: { type: "array", items: { type: "string" } } },
-        required: ["kinds"]
-      },
-      annotations: { readOnlyHint: !0 },
-      execute: async (i) => text(api.describe(asStrings(i.kinds)))
-    },
-    {
-      name: "list_presets",
-      title: "List presets",
-      description: "The built-in patches (good starting points): name, description, node count.",
-      inputSchema: { type: "object", properties: {} },
-      annotations: { readOnlyHint: !0 },
-      execute: async () => text(api.presets())
-    },
-    {
-      name: "get_preset",
-      title: "Read a preset",
-      description: "A built-in patch's document, to learn from or start from.",
-      inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
-      annotations: { readOnlyHint: !0 },
-      execute: async (i) => text(api.preset(String(i.name)))
-    },
-    {
-      name: "open_preset",
-      title: "Open a preset",
-      description: "Open a copy of a built-in patch as a new patch, and run it.",
-      inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
-      execute: async (i) => text(await api.openPreset(String(i.name)))
-    },
-    {
-      name: "get_patch",
-      title: "Read the open patch",
-      description: "The patch open right now. Pictures (Still image / Clip media) are left out as `kept:<n> bytes` unless include_media; send them back unchanged and they are kept.",
-      inputSchema: { type: "object", properties: { include_media: { type: "boolean" } } },
-      annotations: { readOnlyHint: !0 },
-      execute: async (i) => text(api.getPatch(i.include_media === !0) ?? "No patch is open.")
-    },
-    {
-      name: "validate_patch",
-      title: "Validate a patch",
-      description: "Check a patch document without applying it: [] when it can run, else the reasons.",
-      inputSchema: { type: "object", properties: { patch: PATCH }, required: ["patch"] },
-      annotations: { readOnlyHint: !0 },
-      execute: async (i) => text(api.validate(asPatch(i.patch)))
-    },
-    {
-      name: "set_patch",
-      title: "Set the patch",
-      description: "Apply a patch document and run it. It replaces the open patch when it has the open patch's id (read it with get_patch, change it, send it back); otherwise it opens as a new patch in the library, so the person's work is never overwritten. as_new forces a new patch. arrange lays the graph out (also done when every pos is [0, 0] or missing). " + APPLY_NOTE,
-      inputSchema: {
-        type: "object",
-        properties: { patch: PATCH, as_new: { type: "boolean" }, arrange: { type: "boolean" } },
-        required: ["patch"]
-      },
-      execute: async (i) => text(await api.setPatch(asPatch(i.patch), { asNew: i.as_new === !0, arrange: i.arrange === !0 }))
-    },
-    {
-      name: "edit_patch",
-      title: "Edit the open patch",
-      description: "Change the open patch with small operations instead of resending it. " + APPLY_NOTE,
-      inputSchema: {
-        type: "object",
-        properties: { ops: OPS, arrange: { type: "boolean" } },
-        required: ["ops"]
-      },
-      execute: async (i) => text(await api.edit(i.ops, { arrange: i.arrange === !0 }))
-    }
-  ];
-  if (api.canSnapshot)
-    tools.push({
-      name: "snapshot",
-      title: "Look at the patch",
-      description: "Pictures of the running patch over patch time, with numbers per frame (share lit, brightness, main " + "colors, brightness by ring band and by sector). frames 1–16 (default 4), interval seconds between them " + "(default 0.5), warmup seconds before the first, restart to start the patch afresh (repeatable results), size px per frame (default 384), sheet false for one picture per frame.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          frames: { type: "integer", minimum: 1, maximum: 16 },
-          interval: { type: "number", minimum: 0 },
-          warmup: { type: "number", minimum: 0 },
-          restart: { type: "boolean" },
-          size: { type: "integer", minimum: 64, maximum: 1024 },
-          sheet: { type: "boolean" }
-        }
-      },
-      annotations: { readOnlyHint: !0 },
-      execute: async (i) => {
+});
+function executors(api) {
+  return {
+    get_guide: async (i) => text(i.brief ? api.guide({ brief: !0 }) : api.guide()),
+    list_node_types: async (i) => text(api.nodeTypes(typeof i.group === "string" ? i.group : typeof i.category === "string" ? i.category : void 0)),
+    describe_node_types: async (i) => text(api.describe(asStrings(i.kinds))),
+    list_presets: async () => text(api.presets()),
+    get_preset: async (i) => text(api.preset(String(i.name))),
+    open_preset: async (i) => text(await api.openPreset(String(i.name))),
+    get_patch: async (i) => text(api.getPatch(i.include_media === !0) ?? "No patch is open."),
+    validate_patch: async (i) => text(api.validate(asPatch(i.patch))),
+    set_patch: async (i) => text(await api.setPatch(asPatch(i.patch), { asNew: i.as_new === !0, arrange: i.arrange === !0 })),
+    edit_patch: async (i) => text(await api.edit(i.ops, { arrange: i.arrange === !0 })),
+    ...api.canSnapshot ? {
+      snapshot: async (i) => {
         let shot = await api.snapshot({
           frames: num(i.frames) ?? 4,
           interval: num(i.interval),
@@ -18355,17 +17918,25 @@ function patchTools(api, extra = []) {
           ]
         };
       }
-    });
-  if (api.canLink)
-    tools.push({
-      name: "share_link",
-      title: "Make a link",
-      description: "A link that opens the open patch (or the given one) in anyone's playground, as a new patch in their own library. Give it to the person; nothing is sent anywhere.",
-      inputSchema: { type: "object", properties: { patch: PATCH } },
-      annotations: { readOnlyHint: !0 },
-      execute: async (i) => text(await api.link(i.patch ? asPatch(i.patch) : void 0))
-    });
-  return [...tools, ...extra].map((t) => ({ ...t, execute: guarded(t.execute) }));
+    } : {},
+    ...api.canLink ? { share_link: async (i) => text(await api.link(i.patch ? asPatch(i.patch) : void 0)) } : {}
+  };
+}
+function patchTools(api, extra = []) {
+  let run = executors(api);
+  return [...api.core.agentTools.flatMap((t) => {
+    let execute = run[t.name];
+    return execute ? [
+      {
+        name: t.name,
+        title: t.title,
+        description: t.description,
+        inputSchema: t.input_schema,
+        ...t.read_only ? { annotations: { readOnlyHint: !0 } } : {},
+        execute
+      }
+    ] : [];
+  }), ...extra].map((t) => ({ ...t, execute: guarded(t.execute) }));
 }
 function guarded(run) {
   return async (input) => {
@@ -18499,7 +18070,7 @@ async function main(argv) {
   let core = await loadCore();
   switch (command) {
     case "guide":
-      return process.stdout.write(agentGuide(core, { brief: values.brief, playground: PLAYGROUND })), 0;
+      return process.stdout.write(core.agentGuide({ brief: values.brief, playground: PLAYGROUND })), 0;
     case "nodes": {
       let api = createPatchApi(fileHost(core, null)), out = positionals.length ? api.describe(positionals) : api.nodeTypes();
       if (values.json || positionals.length)
