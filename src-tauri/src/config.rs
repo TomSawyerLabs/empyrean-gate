@@ -906,6 +906,32 @@ pub struct UpdateConfig {
     pub leave_show_at: Option<String>,
 }
 
+/// The crew's AI agents (see `agent::session`). Machine-local: the key and
+/// the spend belong to the machine that makes the calls, so a follower
+/// adopting the leader's show keeps its own. The key itself is not here (it
+/// would travel with snapshots and reports): see `agent::key`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AiConfig {
+    /// The Claude model the agents run on.
+    pub model: String,
+    /// Most one request may cost, in US dollars.
+    pub request_cap_usd: f32,
+    /// Most all requests together may cost in one night (noon to noon,
+    /// local time), in US dollars.
+    pub night_cap_usd: f32,
+}
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        Self {
+            model: crate::agent::anthropic::DEFAULT_MODEL.into(),
+            request_cap_usd: 2.0,
+            night_cap_usd: 20.0,
+        }
+    }
+}
+
 impl Default for UpdateConfig {
     fn default() -> Self {
         Self {
@@ -1164,6 +1190,7 @@ pub struct AppConfig {
     pub rhythm: RhythmConfig,
     pub render: RenderConfig,
     pub update: UpdateConfig,
+    pub ai: AiConfig,
     pub windows: WindowsConfig,
     pub video: VideoConfig,
     pub beat_taps: BeatTapConfig,
@@ -1218,6 +1245,7 @@ impl Default for AppConfig {
             rhythm: RhythmConfig::default(),
             render: RenderConfig::default(),
             update: UpdateConfig::default(),
+            ai: AiConfig::default(),
             windows: WindowsConfig::default(),
             video: VideoConfig::default(),
             beat_taps: BeatTapConfig::default(),
@@ -1363,6 +1391,7 @@ pub fn adopt_show_config(local: &mut AppConfig, remote: AppConfig) {
     let audio = local.audio.clone();
     let windows = local.windows.clone();
     let update = local.update.clone();
+    let ai = local.ai.clone();
     let autostart = local.autostart;
     let clients = local.clients.clone();
     *local = remote;
@@ -1372,6 +1401,7 @@ pub fn adopt_show_config(local: &mut AppConfig, remote: AppConfig) {
     local.audio = audio;
     local.windows = windows;
     local.update = update;
+    local.ai = ai;
     local.autostart = autostart;
     local.clients = clients;
 }
@@ -1937,6 +1967,7 @@ mod tests {
         local.peer.act_as_backup = true;
         local.output.interface = "192.168.7.2".into();
         local.autostart = true;
+        local.ai.night_cap_usd = 5.0;
         local.clients.push(ClientRecord {
             id: "ipad".into(),
             name: "Booth iPad".into(),
@@ -1955,6 +1986,7 @@ mod tests {
         remote.render.master_brightness = 0.4;
         remote.active_patch = Some("patch-7".into());
         remote.layers.clear();
+        remote.ai.night_cap_usd = 500.0;
 
         adopt_show_config(&mut local, remote);
 
@@ -1973,6 +2005,7 @@ mod tests {
         assert!(local.peer.act_as_backup);
         assert_eq!(local.output.interface, "192.168.7.2");
         assert!(local.autostart);
+        assert_eq!(local.ai.night_cap_usd, 5.0);
         assert_eq!(local.clients.len(), 1, "own device list is kept");
     }
 

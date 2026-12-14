@@ -1728,6 +1728,11 @@ fn requires_admin(msg: &ClientMsg) -> bool {
         | M::AuthorizeFirewall
         | M::InstallUpdate
         | M::SetLaunchAtStartup { .. }
+        | M::AgentAsk { .. }
+        | M::AgentStop { .. }
+        | M::AgentUndo { .. }
+        | M::AgentClose { .. }
+        | M::AgentList
         | M::LightReport => true,
         // Stopping your own video is cleanup; force-stopping someone else's is
         // an operator action.
@@ -3059,6 +3064,42 @@ async fn handle_msg(
                 Err(message) => {
                     let _ = send_json(tx, &ServerMsg::Error { message }).await;
                 }
+            }
+        }
+        ClientMsg::AgentAsk { session, text } => {
+            let who = if client_id.is_empty() {
+                "the Gate machine".to_string()
+            } else {
+                client_name(state, client_id)
+            };
+            if let Err(message) = crate::agent::session::ask(state, session, &text, &who) {
+                let _ = send_json(tx, &ServerMsg::Error { message }).await;
+            }
+        }
+        ClientMsg::AgentStop { session } => {
+            if let Err(message) = crate::agent::session::stop(state, session) {
+                let _ = send_json(tx, &ServerMsg::Error { message }).await;
+            }
+        }
+        ClientMsg::AgentUndo { session } => {
+            if let Err(message) = crate::agent::session::undo(state, session) {
+                let _ = send_json(tx, &ServerMsg::Error { message }).await;
+            }
+        }
+        ClientMsg::AgentClose { session } => {
+            if let Err(message) = crate::agent::session::close(state, session) {
+                let _ = send_json(tx, &ServerMsg::Error { message }).await;
+            }
+        }
+        ClientMsg::AgentList => {
+            let _ = send_json(tx, &state.agents.message()).await;
+        }
+        ClientMsg::SetAiKey { key } => {
+            if !require_local_operator(tx, addr, "Setting the Claude API key").await {
+                return Ok(());
+            }
+            if let Err(message) = crate::agent::session::set_key(state, key.as_deref()) {
+                let _ = send_json(tx, &ServerMsg::Error { message }).await;
             }
         }
         ClientMsg::PatchParam { node, param, value } => {

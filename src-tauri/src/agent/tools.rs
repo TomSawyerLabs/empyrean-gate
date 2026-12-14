@@ -173,6 +173,12 @@ impl<H: Host> Toolbox<H> {
         self.open.as_ref()
     }
 
+    /// Open a patch without a tool call (a new session starts on the patch
+    /// on air).
+    pub fn set_open(&mut self, doc: PatchDoc) {
+        self.open = Some(doc);
+    }
+
     /// Run one tool. A failure is an error result the agent can read and
     /// act on, never a panic or a dropped call.
     pub async fn call(&mut self, name: &str, input: &Value) -> Output {

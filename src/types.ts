@@ -481,6 +481,15 @@ export interface UpdateConfig {
   leave_show_at: string | null;
 }
 
+/** The AI agents' settings (machine-local, like `update`). The key is not here. */
+export interface AiConfig {
+  model: string;
+  /** Most one request may cost, US dollars. */
+  request_cap_usd: number;
+  /** Most all requests together may cost in one night (noon to noon), US dollars. */
+  night_cap_usd: number;
+}
+
 export interface WindowsConfig {
   aux_open: string[];
   launch_at_startup: boolean;
@@ -534,6 +543,7 @@ export interface AppConfig {
   rhythm: RhythmConfig;
   render: RenderConfig;
   update: UpdateConfig;
+  ai: AiConfig;
   windows: WindowsConfig;
   video: VideoConfig;
   beat_taps: BeatTapConfig;
@@ -1303,9 +1313,26 @@ export type ServerMsg =
   | { type: "patch"; patch: PatchDoc }
   | { type: "patch_forked"; patch: PatchDoc; source: string }
   | { type: "patch_param_changed"; node: string; param: string; value: number }
+  | { type: "agents"; sessions: AgentInfo[]; key_set: boolean; spent_tonight_usd: number }
   | { type: "discovery"; result: DiscoveryResult }
   | { type: "public_state"; state: PublicSnapshot }
   | { type: "unlocked"; name: string; perks: string[] };
+
+/** One AI agent session (see `agent::session` in the backend). */
+export interface AgentInfo {
+  id: number;
+  name: string;
+  /** The patch it has open. */
+  target: { id: string; name: string } | null;
+  busy: boolean;
+  /** What it is doing now ("thinking", "running edit_patch", "stopping"). */
+  doing: string;
+  /** What it is saying, or how its last request ended. */
+  last: string;
+  spent_usd: number;
+  can_undo: boolean;
+  transcript: { who: string; text: string; at_ms: number }[];
+}
 
 // --- node-graph patches: shared with the playground (packages/patch-web) ---
 

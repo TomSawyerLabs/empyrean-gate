@@ -39,7 +39,7 @@ pub struct GateHost {
 
 impl GateHost {
     /// Wait for the engine to finish building `id` at `epoch` or later.
-    async fn landed(&self, id: &str, epoch: u32) -> Result<Option<String>, String> {
+    pub(crate) async fn landed(&self, id: &str, epoch: u32) -> Result<Option<String>, String> {
         let start = Instant::now();
         loop {
             if let Some((built, at, error)) = self.state.patch_landed.lock().as_ref()
@@ -58,7 +58,7 @@ impl GateHost {
         }
     }
 
-    fn library_changed(&self) {
+    pub(crate) fn library_changed(&self) {
         let _ = self.state.events.send(ServerMsg::Patches {
             patches: patch::store::list(&patch::store::patches_dir()),
         });
@@ -109,6 +109,12 @@ impl Host for GateHost {
             self.state
                 .recorder
                 .event("patch_activate", &self.name, serde_json::json!({ "id": id }));
+            // A recording replays it going on air.
+            crate::server::record_performance(
+                &self.state,
+                &crate::protocol::ClientMsg::PatchActivate { id: Some(id.to_string()) },
+                true,
+            );
             let epoch = self.state.patch_epoch.load(Ordering::SeqCst);
             // An older build of this same patch must not answer for this one.
             *self.state.patch_landed.lock() = None;

@@ -16,6 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Model turns one request may take (each tool round is one).
 pub const MAX_TURNS: usize = 40;
 
+/// How often a model turn in flight looks for Stop.
+const STOP_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// What the operator's panel hears while a request runs.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Progress {
@@ -87,8 +90,8 @@ fn reply_text(content: &[Value]) -> String {
         .join("")
 }
 
-/// Run one request to its end. `cancel` is checked before each model turn
-/// and between tool calls; `max_usd` caps this request's cost.
+/// Run one request to its end. `cancel` is checked before each model turn,
+/// during it and between tool calls; `max_usd` caps this request's cost.
 #[allow(clippy::too_many_arguments)]
 pub async fn run<H: Host>(
     model: &dyn AgentModel,
@@ -132,7 +135,21 @@ pub async fn run<H: Host>(
             Event::Tool(_) => {}
         };
         let request = Request { system, tools, messages: &conversation.messages, effort };
-        let response = match model.send(request, &forward).await {
+        // Stop cuts a turn short too: what it streamed so far is dropped, and
+        // the history still ends on the operator's side, so it stays valid.
+        let stopped = async {
+            while !cancel.load(Ordering::SeqCst) {
+                tokio::time::sleep(STOP_POLL).await;
+            }
+        };
+        let sent = tokio::select! {
+            // A turn that is already in keeps its place (its calls are
+            // answered below), so the history shows what the model did.
+            biased;
+            sent = model.send(request, &forward) => sent,
+            () = stopped => return Outcome { ending: Ending::Stopped, reply, usage },
+        };
+        let response = match sent {
             Ok(r) => r,
             Err(message) => {
                 rewind(conversation);
@@ -264,6 +281,39 @@ mod tests {
             }
             Box::pin(async move { next })
         }
+    }
+
+    /// A model that never answers.
+    struct Silent;
+
+    impl AgentModel for Silent {
+        fn send<'a>(
+            &'a self,
+            _: Request<'a>,
+            _: &'a (dyn Fn(Event<'_>) + Send + Sync),
+        ) -> BoxFuture<'a, Result<Response, String>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test]
+    async fn stop_cuts_a_turn_in_flight() {
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        let mut toolbox = Toolbox::new(TempHost::new());
+        let mut conv = Conversation::default();
+        let out = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            run(&Silent, "system", &[], &mut toolbox, &mut conv, "go", Effort::Low, 5.0, &cancel, &|_| {}),
+        )
+        .await
+        .expect("Stop ends the request");
+        assert_eq!(out.ending, Ending::Stopped);
+        assert_eq!(conv.messages.last().unwrap()["role"], "user");
     }
 
     async fn go(model: &Scripted, conv: &mut Conversation, prompt: &str, cancel: &AtomicBool, max_usd: f64) -> Outcome {

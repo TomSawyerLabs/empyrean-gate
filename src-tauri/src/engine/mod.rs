@@ -2582,7 +2582,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
 
         // An agent's candidate on the Ready bus: build it there, then render
         // it off-air in place of the operator's Ready look until the
-        // audition ends (agent::audition).
+        // audition ends (agent::gate).
         let wanted_audition = state.audition.lock().as_ref().map(|a| (a.seq, a.doc.clone()));
         match wanted_audition {
             Some((seq, doc)) if seq != audition_seq => {

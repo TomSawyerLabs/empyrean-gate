@@ -317,6 +317,35 @@ pub enum ClientMsg {
         id: String,
         activate: bool,
     },
+    /// Ask an AI agent to change patches (see `agent::session`): `session`
+    /// continues one, `None` starts a new one on the patch on air. The work
+    /// runs in the background and reports through `ServerMsg::Agents`.
+    /// Admin connections, like the rest of show control.
+    AgentAsk {
+        #[serde(default)]
+        session: Option<u32>,
+        text: String,
+    },
+    /// Stop an agent's request.
+    AgentStop {
+        session: u32,
+    },
+    /// Take back everything an agent's last request changed on air.
+    AgentUndo {
+        session: u32,
+    },
+    /// End an agent's session; it lets go of its patch.
+    AgentClose {
+        session: u32,
+    },
+    /// The agents' state, answered with `ServerMsg::Agents`.
+    AgentList,
+    /// Store the Claude API key the agents use, or remove it (`None` or
+    /// blank). Loopback only; the key is never sent to any client.
+    SetAiKey {
+        #[serde(default)]
+        key: Option<String>,
+    },
     /// Play an EXPOSED param of the ACTIVE patch. Unlike the editing messages
     /// this is open to every client — it's the phone-facing play surface —
     /// and it never rebuilds the pipeline. Persisted to the patch file.
@@ -577,6 +606,14 @@ pub enum ServerMsg {
     PatchForked {
         patch: Box<PatchDoc>,
         source: String,
+    },
+    /// The AI agents' sessions; broadcast whenever one changes.
+    Agents {
+        sessions: Vec<crate::agent::session::AgentInfo>,
+        /// A Claude API key is stored on the Gate machine.
+        key_set: bool,
+        /// What the agents have spent tonight, in US dollars.
+        spent_tonight_usd: f64,
     },
     /// An exposed param of the active patch changed (broadcast, so every play
     /// surface and the editor stay in sync without re-shipping the graph).
@@ -1267,8 +1304,9 @@ pub struct RuntimeStatus {
     /// True while a compiled node-graph patch is rendering instead of the
     /// layer stack.
     pub patch_active: bool,
-    /// Why the active patch is NOT rendering (compile/pipeline failure); the
-    /// engine falls back to the layer stack when this is set.
+    /// Why the patch the config names is not rendering (compile/pipeline
+    /// failure). What played before keeps playing, and the config points back
+    /// at it unless it was this same patch.
     pub patch_error: Option<String>,
     /// The active patch reads raw touch (it has a Touch, Touch mask or Touch
     /// glow node), so it owns the touch surface: clients send `touch` instead

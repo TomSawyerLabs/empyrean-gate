@@ -273,14 +273,14 @@ offer the same tools with the same names, schemas and descriptions.
          patch that fails drops to the stack). Tests: a candidate that
          fails to build, flashes, or is still building never reaches the
          library or Program.
-       - [ ] 3e. **(current)** Sessions and policy: the `ai` settings (model, caps;
+       - [x] 3e. Sessions and policy: the `ai` settings (model, caps;
          machine-local, kept by `adopt_show_config`) and a WS way to start a
          request; one target per session, two sessions never share one;
          the patch on air is changed through a fork (Fork & edit live), so
          the crew's patch stays in the library and Undo puts it back;
          per-request and per-night caps; the transcript, credited to the
          agent.
-       - [ ] 3d (after 3e). The Agents drawer on Patch and Live (rows: target, status,
+       - [ ] 3d. **(current)** The Agents drawer on Patch and Live (rows: target, status,
          last line, Undo, Stop) and the key field in Settings → Access → AI
          (write-only). Admin clients may ask; the agent edits in the
          backend, so loopback-only patch editing stays as it is.
@@ -310,6 +310,17 @@ offer the same tools with the same names, schemas and descriptions.
 - The audition (3c) is tested through `Host` with a fake; the engine side
   (Ready bus rendering a candidate, `ready_audition` frames) has not run on
   a GPU yet. First real run: 3e, from the WS, on the Gate machine.
+- An agent never overwrites a patch it did not make: its first change to
+  any crew patch (on air or not) is stored as a fork, and a fork of the
+  patch on air goes on through `patch_fork` (no crossfade; `adopt_state`
+  matches nodes by id and kind, so an edited fork keeps what it can).
+- Undo refuses once something else went on air after the request; Stop
+  now also cuts a model turn in flight (that turn's spend is not counted,
+  as its usage never arrives).
+- The session policy (forks, claims, undo) has no automated test: it
+  needs `SharedState` and the real patches dir. Covered by the first live
+  run on the Gate machine.
+
 - Nothing has called the real Claude API yet: the loop and the stream are
   tested on a scripted model and recorded events. A live run needs the key
   and a yes (it is billed).
@@ -403,6 +414,11 @@ offer the same tools with the same names, schemas and descriptions.
       `put_on_air` run off-air and are flash-checked first; `snapshot` of
       an off-air patch looks at it there. Backend (469) and crate (220)
       tests pass.
+- [x] 2026-12-14: 3e, sessions (`agent::session`): the WS messages
+      (`agent_ask/stop/undo/close/list`, loopback `set_ai_key`), the `ai`
+      config (machine-local; $2 a request, $20 a night by default), Fork &
+      edit live, claims, Undo, caps, transcript. Backend (473) and root
+      (240) tests pass.
 
 ## Open questions
 

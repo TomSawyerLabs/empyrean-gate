@@ -653,11 +653,13 @@ pub struct SharedState {
     /// activated a patch waits on this to learn whether it built.
     pub patch_landed: Mutex<Option<(String, u32, Option<String>)>>,
     /// An agent's candidate patch for the Ready bus, checked off-air before
-    /// it may go on (see `agent::audition`). While set, the Ready bus renders
+    /// it may go on (see `agent::gate`). While set, the Ready bus renders
     /// it in place of the operator's Ready look, which comes back after.
     pub audition: Mutex<Option<Audition>>,
     /// How the engine's build of an audition went: (its `seq`, the error).
     pub audition_landed: Mutex<Option<(u64, Option<String>)>>,
+    /// The crew's AI agent sessions (`agent::session`).
+    pub agents: crate::agent::session::Agents,
     /// Explicit renderer changes bump this so the engine can snapshot the
     /// outgoing bus before applying the new layer stack or patch.
     pub render_transition_epoch: AtomicU64,
@@ -877,6 +879,7 @@ impl SharedState {
             patch_landed: Mutex::new(None),
             audition: Mutex::new(None),
             audition_landed: Mutex::new(None),
+            agents: Default::default(),
             render_transition_epoch: AtomicU64::new(0),
             ready_take_epoch: AtomicU64::new(0),
             transition_min_secs: AtomicU32::new(0),
