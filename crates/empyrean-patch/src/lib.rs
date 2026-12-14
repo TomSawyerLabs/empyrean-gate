@@ -27,6 +27,7 @@ pub mod reference;
 pub mod registry;
 pub mod script;
 pub mod sim;
+pub mod stack;
 pub mod touch;
 pub mod validate;
 

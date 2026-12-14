@@ -203,6 +203,31 @@ offer the same tools with the same names, schemas and descriptions.
        both ways in engine-smoke. Scene studies become generated presets.
        Port the four missing generators (EntheosWeave, BrcMap, BrcPlan,
        GoldenRose) and Video-layer parity.
+       Sub-steps (2026-12-13):
+       - [x] 2a. Layer types (`LayerKind`, `BlendMode`, `LayerCfg`,
+         `GpuLayer`, the phase/walk helpers) move into the crate
+         (`empyrean_patch::layers`); `src-tauri/src/layers.rs` re-exports
+         them, as it already does for effects. The converter must outlive
+         the stack path (old configs convert on load), and the playground
+         gets the scene presets too.
+       - [x] 2b. Generator fixes so a ported layer looks like the layer:
+         Spiral gets `hue_range` (default 0.15, today's constant); Sparkle
+         and Warp fade the next twinkle/star in (the layer does; the node
+         pops it on); Meteors draws the previous epoch's tail (the layer
+         does); Breathe gets `beat` + `beat_phase` (the layer's beat
+         envelope). `PatchDoc.walk_speed` (default 1) scales the crew's walk
+         speed for one patch, because scene studies walk at 0.04–0.4.
+       - [x] 2c. Port EntheosWeave, BrcMap, BrcPlan, GoldenRose as nodes;
+         check Video against `video_in` → `texture_sample`.
+       - [x] 2d. `empyrean_patch::stack::to_patch(&Stack) -> PatchDoc`:
+         generators → one Blend (layers ≤ 8, chained past 8, base unwired =
+         black, as the stack starts) → Output. Mapping rules in Findings.
+       - [ ] 2e. **(current)** Scene studies: `src/scenes.ts` data moves to one JSON file
+         in the crate (expanded `LayerCfg`s), read by the UI as before and
+         converted to presets by the crate at load. One source.
+       - [ ] 2f. engine-smoke renders every scene study and the default
+         stack both ways and reports a per-scene difference; tolerance set
+         from the first run.
 3. [ ] **Agents, typed** (C.1, C.2, C.4, C.5, C.6): key in Settings → Access →
        AI, sessions, tools, panel.
 4. [ ] **Voice** (C.3): 🎤 button, PCM over WS, transcribe.cpp + Silero VAD
@@ -237,6 +262,29 @@ offer the same tools with the same names, schemas and descriptions.
   experimental (Windows App SDK experimental, 24H2+, CPU or NPU) and
   Windows-only; Edge's on-device Web Speech is Canary/Dev behind a flag.
   transcribe.cpp covers every device from one place, so it wins.
+- Stack → patch mapping (2026-12-13, from `gate.wgsl` `layer_color` vs
+  `codegen.rs` bodies):
+  - Scene masters fold in: `master_speed` × every speed, `walk_depth` ×
+    every drift, `walk_speed` → `PatchDoc.walk_speed`. Master brightness
+    stays show-level (scenes all use 1). Tilt (`tilt_amount`) has no node
+    input and is dropped (scenes don't use it).
+  - A layer's `audio_amount` couplings become `audio` → Map range wires
+    into the param the shader scales (they are all linear in one band,
+    e.g. Radial waves brightness = B·(1−0.6a) + 1.4a·B·bass). Rates the
+    layer integrates (`phase_rate`) become the node's Speed.
+  - Rescaled params: Radial waves' base frequency folds into Scale
+    (`scale·(2+10a)/6`), its `pow(v,2)` is Sharpness ⅓; Spiral arms
+    `max(1,⌊12a⌋)`, twist `(8b−4)·scale`; Wedges slices `2+⌊14a⌋`;
+    Rainbow turns `max(1,⌊4a+½⌋)`; Interference brightness ÷0.6 (the node
+    has a fixed 0.6); Gradient radial → Rainbow with Turns 0 and Speed
+    `speed·hue_range·0.1/0.03`; Waveform depth and Fire reach take their
+    audio term in node units.
+  - The walk clamps `param_a..c` to 0..1, so the converter does too
+    (Original Gate's radial waves author 3 and 4).
+  - Walked params become exposed knobs with drift = the layer's walk
+    radius ÷ (0.15 × knob range) × walk_amount × walk_depth, capped at 1.
+  - `walk_layers` → an Autopilot node (Count = enabled layers ≤ 8, Min on,
+    Period 45 s) through Map range into each Blend opacity.
 - Win+H (Windows voice typing) needs the online speech recognition privacy
   setting and internet; it stays available through the text field, not as
   the main path.
@@ -254,7 +302,11 @@ offer the same tools with the same names, schemas and descriptions.
       Fade; flips only on `step` while the walk is off; `reseed_walks`
       reseeds it with the drift. Icon, thumbnail, README, guide. Crate (185),
       backend (443) and editor (232) tests pass.
-- [ ] step 2, the stack → patch converter.
+- [x] 2026-12-13: 2a–2d: layer types in the crate (`f6d1279`), per-patch
+      `walk_speed` (`dae9ca4`), generator fades and knobs (`5c6dba3`), the
+      last four generators (`e813c13`), `stack::to_patch` with 10 tests
+      (every kind validates and compiles; couplings exact in eval).
+- [ ] step 2e–2f: scene studies as one JSON source; engine-smoke pixel diff.
 
 ## Open questions
 
