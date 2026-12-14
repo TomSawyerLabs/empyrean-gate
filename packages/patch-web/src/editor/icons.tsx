@@ -61,6 +61,25 @@ const spokes = (cx: number, cy: number, r0: number, r1: number, n: number, a0 = 
     const a = ((a0 + (360 * i) / n) * Math.PI) / 180;
     return line(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a), cx + r1 * Math.cos(a), cy + r1 * Math.sin(a));
   });
+/** A polar rose r = R·cos(kθ) (k odd: k petals) centred on (cx, cy). */
+const rose = (cx: number, cy: number, r: number, k: number, n = 72) => {
+  let d = "";
+  for (let i = 0; i <= n; i++) {
+    const t = (Math.PI * i) / n - Math.PI / 2;
+    const rr = r * Math.cos(k * t);
+    d += `${i ? "L" : "M"}${pt(cx + rr * Math.cos(t), cy + rr * Math.sin(t))}`;
+  }
+  return p(d + "Z");
+};
+/** A regular polygon of `n` corners, radius `r`, the first at angle `a0` (degrees). */
+const ngon = (cx: number, cy: number, r: number, n: number, a0 = -90) => {
+  const xy: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = ((a0 + (360 * i) / n) * Math.PI) / 180;
+    xy.push(cx + r * Math.cos(a), cy + r * Math.sin(a));
+  }
+  return poly(...xy);
+};
 /** A four-pointed sparkle centred on (cx, cy). */
 const star4 = (cx: number, cy: number, r: number) =>
   p(
@@ -167,6 +186,10 @@ const NODE_ICONS: Record<string, Icon> = {
   beat_rings: [circle(12, 12, 3), circle(12, 12, 7), circle(12, 12, 10.5), line(19, 5, 21, 3), line(5, 19, 3, 21)],
   waveform: [circle(12, 12, 10), sine(4, 20, 12, 4, 2)],
   spectrum: [line(4, 20, 4, 15), line(8, 20, 8, 9), line(12, 20, 12, 5), line(16, 20, 16, 11), line(20, 20, 20, 15), line(2, 20, 22, 20)],
+  entheos_weave: [circle(12, 12, 10.5), ngon(12, 12, 6.5, 3, -90), ngon(12, 12, 6.5, 3, 90), dot(12, 3.6, 1), dot(19.3, 7.8, 1), dot(19.3, 16.2, 1), dot(12, 20.4, 1), dot(4.7, 16.2, 1), dot(4.7, 7.8, 1)],
+  brc_map: [arc(12, 12, 10, -60, 240), arc(12, 12, 6.5, -60, 240), ...spokes(12, 12, 6.5, 10, 4, 30), dot(12, 12, 1.4)],
+  brc_plan: [ngon(12, 12.5, 10.5, 5), arc(12, 12.5, 7, -60, 240), arc(12, 12.5, 4.5, -60, 240), dot(12, 12.5, 1.2)],
+  golden_rose: [rose(12, 12, 10, 5), dot(12, 12, 1.2)],
   touch_glow: [dot(12, 12, 3), ...spokes(12, 12, 6, 10, 8, -90)],
 
   // -- Color & space

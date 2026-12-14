@@ -1644,6 +1644,19 @@ impl Gen<'_> {
                     bright = self.p(i, "brightness"),
                 )
             }
+            // The last four ported layers: long bodies with `$param`
+            // placeholders (see `layer_ports`).
+            k if crate::layer_ports::body(k).is_some() => {
+                let mut body = crate::layer_ports::body(k).unwrap_or_default().to_string();
+                let def = registry::lookup(k).ok_or_else(|| format!("unknown kind {k}"))?;
+                let mut names: Vec<&str> = def.params.iter().map(|p| p.name).collect();
+                // Longest first, so `$hue` never eats the start of `$hue_range`.
+                names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+                for name in names {
+                    body = body.replace(&format!("${name}"), &self.p(i, name));
+                }
+                body
+            }
             "spectrum" => {
                 let src = self.select(i, "source");
                 let pos = if self.select(i, "from") == 1 {
