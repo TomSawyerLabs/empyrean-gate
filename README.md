@@ -481,7 +481,11 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   two-second dwell; a play on the knob moves the centre of the walk. The same
   walk switch, speed and depth drive layers and patches, a patch put on air
   anew gets a fresh walk, and an edit to the patch on air carries the walk
-  over. Selects are built into the shader, so they don't drift.
+  over. Selects are built into the shader, so they don't drift. The
+  **Autopilot** node does the layer on/off part for a patch: every Period
+  seconds it flips one of its outputs (faded, never fewer than Min on), to
+  wire into a Blend's layer opacities; it follows the same walk switch and
+  speed, and with the walk off it only flips on its `step` input.
 - **Runs for days**: layer phase accumulates in f64 and is wrapped, split or
   reset before it reaches the resolution limit of the f32 the GPU is handed —
   motion stays smooth on an installation nobody restarts. The one cure that

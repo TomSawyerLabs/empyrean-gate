@@ -2533,7 +2533,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     } else {
                         // A patch put on air anew wanders a new way, so an
                         // idle show coming back to it does not repeat itself.
-                        rt.reseed_drift(fresh_seed());
+                        rt.reseed_walks(fresh_seed());
                     }
                     patch_rt = Some(rt);
                     live_patch_id = Some(id);

@@ -110,6 +110,12 @@ const SHOWCASES: Record<string, Showcase> = {
     drive: ["c", "wrap"],
   },
   random: { nodes: [["n", "random", { rate: 1.5 }]], wires: [], show: "out" },
+  autopilot: {
+    nodes: [["n", "autopilot", { count: 2, min_on: 0, fade: 0.4 }], clock(1.2)],
+    wires: [["c", "wrap", "n", "step"]],
+    show: "out1",
+    drive: ["c", "wrap"],
+  },
 
   counter: {
     nodes: [["n", "counter", { steps: 6 }], clock(2)],

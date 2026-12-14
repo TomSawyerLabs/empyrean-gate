@@ -134,6 +134,12 @@ struct NodeState {
     /// A Code node's `state.<name>` slots, by name so they survive an edit
     /// that reorders the body's uses of them.
     code_state: HashMap<String, f32>,
+    /// Autopilot: which outputs are headed on (bit k = output k+1; None
+    /// until the first frame), each output's linear fade level, and seconds
+    /// since the last flip.
+    autopilot_on: Option<u8>,
+    autopilot_levels: [f32; registry::AUTOPILOT_OUTPUTS],
+    autopilot_since: f32,
 }
 
 impl Default for NodeState {
@@ -157,6 +163,9 @@ impl Default for NodeState {
             latch: None,
             pending: Vec::new(),
             code_state: HashMap::new(),
+            autopilot_on: None,
+            autopilot_levels: [0.0; registry::AUTOPILOT_OUTPUTS],
+            autopilot_since: 0.0,
         }
     }
 }
@@ -190,6 +199,8 @@ pub struct Runtime {
     /// almost every node, so `param` stays a cheap lookup).
     drift: Vec<DriftKnob>,
     drift_index: Vec<Vec<usize>>,
+    /// Mixed into the seeds of drift and Autopilot nodes (`reseed_walks`).
+    walk_seed: u64,
 }
 
 impl Runtime {
@@ -242,16 +253,23 @@ impl Runtime {
             scripts,
             drift,
             drift_index,
+            walk_seed: 0,
         }
     }
 
-    /// Give every drifting knob a fresh walk, so the same patch put on air
-    /// again does not wander the way it did last time. A runtime starts
-    /// from a seed of 0: the same document drifts the same way, which is
-    /// what a capture or a test wants.
-    pub fn reseed_drift(&mut self, seed: u64) {
+    /// Give every drifting knob and Autopilot node a fresh walk, so the
+    /// same patch put on air again does not wander the way it did last
+    /// time. A runtime starts from a seed of 0: the same document walks the
+    /// same way, which is what a capture or a test wants.
+    pub fn reseed_walks(&mut self, seed: u64) {
+        self.walk_seed = seed;
         for d in &mut self.drift {
             d.reseed(seed);
+        }
+        for (i, n) in self.doc.nodes.iter().enumerate() {
+            if n.kind == registry::AUTOPILOT_KIND {
+                self.state[i].rng = autopilot_seed(&n.id, seed);
+            }
         }
     }
 
@@ -282,6 +300,7 @@ impl Runtime {
                 self.event_counts[i] = old.event_counts[j].clone();
             }
         }
+        self.walk_seed = old.walk_seed;
         for d in &mut self.drift {
             if let Some(o) = old
                 .drift
@@ -359,6 +378,92 @@ impl Runtime {
         {
             let v = sanitize(n, param, value);
             n.params.insert(param.to_string(), v);
+        }
+    }
+
+    /// One frame of an Autopilot node: flip one output when the period is
+    /// up (or on `step`), hold Min on, fade every output toward its target.
+    fn autopilot(&mut self, node: usize, dt: f32, walk: &DriftInputs) {
+        const N: usize = registry::AUTOPILOT_OUTPUTS;
+        let count = (self.input(node, "count").round() as usize).clamp(2, N);
+        let min_on = (self.input(node, "min_on").round().max(0.0) as usize).min(count);
+        let period = self.input(node, "period").max(0.5);
+        let fade = self.input(node, "fade").max(0.0);
+        let stepped = self.event_fired(node, "step");
+        // The crew's walk speed scales the period as it scales the layer walk.
+        let pace = if walk.tau.is_finite() && walk.tau > 0.0 {
+            walk.tau / crate::drift::DEFAULT_TAU
+        } else {
+            1.0
+        };
+        let id = &self.doc.nodes[node].id;
+        let walk_seed = self.walk_seed;
+        let st = &mut self.state[node];
+        if st.rng == 0 {
+            st.rng = autopilot_seed(id, walk_seed);
+        }
+        let in_play = ((1u16 << count) - 1) as u8;
+        let mut on = match st.autopilot_on {
+            Some(on) => on,
+            None => {
+                // Everything taking part starts on and lit: a patch put on
+                // air does not open dark.
+                for k in 0..count {
+                    st.autopilot_levels[k] = 1.0;
+                }
+                in_play
+            }
+        };
+        // Outputs past Count go out; Min on is restored at once.
+        on &= in_play;
+        while (on.count_ones() as usize) < min_on {
+            let off: Vec<usize> = (0..count).filter(|k| on & (1 << k) == 0).collect();
+            let pick = off[(xorshift(&mut st.rng) % off.len() as u64) as usize];
+            on |= 1 << pick;
+        }
+
+        st.autopilot_since += dt;
+        let due = walk.enabled && st.autopilot_since >= period * pace;
+        let mut flipped = false;
+        if stepped || due {
+            st.autopilot_since = 0.0;
+            // Gray-code: exactly one output changes, unless the only legal
+            // move is none (every output on and Min on = Count).
+            for _ in 0..8 {
+                let k = (xorshift(&mut st.rng) % count as u64) as usize;
+                if on & (1 << k) != 0 {
+                    if (on.count_ones() as usize) > min_on {
+                        on &= !(1 << k);
+                        flipped = true;
+                        break;
+                    }
+                } else {
+                    on |= 1 << k;
+                    flipped = true;
+                    break;
+                }
+            }
+        }
+        st.autopilot_on = Some(on);
+
+        let rate = if fade > 0.0 { dt / fade } else { f32::INFINITY };
+        let mut out = [0.0f32; N];
+        for (k, level) in st.autopilot_levels.iter_mut().enumerate() {
+            let target = if on & (1 << k) != 0 { 1.0 } else { 0.0 };
+            *level = if (target - *level).abs() <= rate {
+                target
+            } else {
+                *level + rate * (target - *level).signum()
+            };
+            // Ease in and out, as the layer toggles do.
+            out[k] = *level * *level * (3.0 - 2.0 * *level);
+        }
+        if flipped {
+            self.events[node].push("flip".into());
+        }
+        let o = &mut self.outputs[node];
+        for (k, v) in out.iter().enumerate() {
+            o.insert(AUTOPILOT_PORTS[k].into(), *v);
         }
     }
 
@@ -1002,6 +1107,9 @@ impl Runtime {
                     o.insert("out".into(), v);
                     o.insert("index".into(), index as f32);
                 }
+                registry::AUTOPILOT_KIND => {
+                    self.autopilot(node, dt, &inp.drift);
+                }
                 "code" => {
                     // The body sees its inputs (a Scalar's wire or knob, an
                     // Event's "fired this frame"), runs with its persistent
@@ -1086,6 +1194,26 @@ impl Runtime {
 
 /// Delayed events a Delay node holds at once (echoes included).
 const MAX_PENDING_EVENTS: usize = 64;
+
+/// The Autopilot node's output ports, in order.
+const AUTOPILOT_PORTS: [&str; registry::AUTOPILOT_OUTPUTS] =
+    ["out1", "out2", "out3", "out4", "out5", "out6", "out7", "out8"];
+
+/// An Autopilot node's seed: its id mixed with the runtime's walk seed,
+/// never zero.
+fn autopilot_seed(id: &str, walk_seed: u64) -> u64 {
+    let s = seed_from_id(id) ^ walk_seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    if s == 0 { 0x853c_49e6_748f_ea9b } else { s }
+}
+
+fn xorshift(state: &mut u64) -> u64 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    x
+}
 
 /// FNV-1a of a node id, never zero: the Random node's seed.
 fn seed_from_id(id: &str) -> u64 {
@@ -1904,6 +2032,118 @@ mod tests {
 
     const DRIFT_ON: DriftInputs = DriftInputs { enabled: true, depth: 1.0, tau: 5.0 };
 
+    fn autopilot(params: serde_json::Value) -> Runtime {
+        runtime(clocked(
+            serde_json::json!([{ "id": "a", "kind": "autopilot", "params": params }]),
+            serde_json::json!([]),
+        ))
+    }
+
+    /// One frame at 60 fps with the crew's walk set to `walk`; returns the
+    /// eight outputs and whether `flip` fired.
+    fn autopilot_frame(rt: &mut Runtime, walk: DriftInputs) -> ([f32; 8], bool) {
+        let audio = [AudioUniform::default(); MAX_AUDIO_SOURCES];
+        let mut inp = inputs(&audio);
+        inp.dt = 1.0 / 60.0;
+        inp.drift = walk;
+        rt.eval(&inp);
+        let mut out = [0.0; 8];
+        for (k, v) in out.iter_mut().enumerate() {
+            *v = value(rt, "a", &format!("out{}", k + 1));
+        }
+        (out, fired(rt, "a", "flip"))
+    }
+
+    const WALK: DriftInputs = DriftInputs { enabled: true, depth: 1.0, tau: crate::drift::DEFAULT_TAU };
+
+    #[test]
+    fn autopilot_starts_with_everything_in_play_lit() {
+        let mut rt = autopilot(serde_json::json!({ "count": 3 }));
+        let (out, flipped) = autopilot_frame(&mut rt, WALK);
+        assert_eq!(out, [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert!(!flipped);
+    }
+
+    /// Every flip changes exactly one output, never leaves fewer than Min
+    /// on, never touches outputs past Count, and comes once a period.
+    #[test]
+    fn autopilot_flips_one_at_a_time_and_keeps_min_on() {
+        let mut rt = autopilot(serde_json::json!({ "count": 5, "min_on": 2, "period": 4, "fade": 0 }));
+        let (mut last, _) = autopilot_frame(&mut rt, WALK);
+        let mut flips = 0;
+        let mut seen_off = [false; 5];
+        for _ in 0..60 * 400 {
+            let (out, flipped) = autopilot_frame(&mut rt, WALK);
+            let changed = out.iter().zip(&last).filter(|(a, b)| a != b).count();
+            assert_eq!(changed, usize::from(flipped), "a flip changes exactly one output");
+            assert!(out.iter().filter(|v| **v == 1.0).count() >= 2, "Min on holds: {out:?}");
+            assert!(out[5..].iter().all(|v| *v == 0.0), "past Count stays dark");
+            for (k, v) in out[..5].iter().enumerate() {
+                seen_off[k] |= *v == 0.0;
+            }
+            flips += usize::from(flipped);
+            last = out;
+        }
+        assert!((90..=100).contains(&flips), "about one flip per 4 s: {flips}");
+        assert!(seen_off.iter().all(|s| *s), "every output takes part");
+    }
+
+    /// With the crew's walk off it holds still, but `step` still flips; the
+    /// walk speed scales the period.
+    #[test]
+    fn autopilot_follows_the_crews_walk() {
+        let doc = |extra: serde_json::Value| {
+            clocked(
+                serde_json::json!([{ "id": "a", "kind": "autopilot", "params": { "period": 4, "fade": 0, "min_on": 0 } }]),
+                extra,
+            )
+        };
+        let mut rt = runtime(doc(serde_json::json!([])));
+        let off = DriftInputs::default();
+        assert!((0..60 * 60).all(|_| !autopilot_frame(&mut rt, off).1), "no flips with the walk off");
+
+        // The looping clock wraps once a second: wired into `step`, it flips.
+        let mut stepped = runtime(doc(serde_json::json!([
+            { "from": { "node": "clock", "port": "wrap" }, "to": { "node": "a", "port": "step" } }
+        ])));
+        let flips = (0..60 * 10).filter(|_| autopilot_frame(&mut stepped, off).1).count();
+        assert!((9..=10).contains(&flips), "{flips}");
+
+        let count = |tau: f32| {
+            let mut rt = runtime(doc(serde_json::json!([])));
+            let walk = DriftInputs { tau, ..WALK };
+            (0..60 * 400).filter(|_| autopilot_frame(&mut rt, walk).1).count()
+        };
+        let normal = count(crate::drift::DEFAULT_TAU);
+        let fast = count(crate::drift::DEFAULT_TAU / 2.0);
+        assert!((fast as f32 / normal as f32 - 2.0).abs() < 0.1, "{normal} vs {fast}");
+    }
+
+    #[test]
+    fn autopilot_fades_and_a_reseed_changes_the_order() {
+        let mut rt = autopilot(serde_json::json!({ "count": 2, "min_on": 0, "period": 2, "fade": 2 }));
+        let mut trace = Vec::new();
+        for _ in 0..60 * 3 {
+            trace.push(autopilot_frame(&mut rt, WALK).0);
+        }
+        // The first flip, at 2 s, turns one of the two off; it then takes 2 s
+        // to get there, easing all the way.
+        let falling = (0..2).find(|&k| trace[60 * 3 - 1][k] < 1.0).expect("one is fading");
+        let mid = trace[60 * 3 - 1][falling];
+        assert!(mid > 0.1 && mid < 0.9, "{mid}");
+        assert!(trace.windows(2).all(|w| w[1][falling] <= w[0][falling]), "fades one way");
+
+        let order = |seed: Option<u64>| {
+            let mut rt = autopilot(serde_json::json!({ "count": 8, "min_on": 0, "period": 2, "fade": 0 }));
+            if let Some(seed) = seed {
+                rt.reseed_walks(seed);
+            }
+            (0..60 * 60).map(|_| autopilot_frame(&mut rt, WALK).0).collect::<Vec<_>>()
+        };
+        assert_eq!(order(None), order(None), "the same document walks the same way");
+        assert_ne!(order(Some(9)), order(None));
+    }
+
     /// An exposed knob with a drift wanders while the crew's autopilot is
     /// on, sits at its set value while it is off, and never has its set
     /// value written.
@@ -1945,7 +2185,7 @@ mod tests {
 
         let a = drift_trace(&mut runtime(drifting_slider(1.0)), DRIFT_ON, 600);
         let mut other = runtime(drifting_slider(1.0));
-        other.reseed_drift(42);
+        other.reseed_walks(42);
         assert_ne!(drift_trace(&mut other, DRIFT_ON, 600), a);
     }
 

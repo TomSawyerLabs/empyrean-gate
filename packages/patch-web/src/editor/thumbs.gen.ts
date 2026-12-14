@@ -96,6 +96,8 @@ export const THUMBS: ThumbData = {
     "event_merge": { "ticks": [   0.183,   0.206,   0.306,   0.415,   0.429,   0.623,   0.831 ], "inTicks": [   0.206,   0.415,   0.623,   0.831 ]
     },
     "sequence": { "out": "AAAAAAAAAABAQEBAQEBAQICAgICAgICAv7+/v7+/v7///////////7+/v7+/v7+/gICAgICAgIBAQEBAQEBAQAAAAAAAAAAAQEBAQEBAQECAgICAgICAgL+/v7+/v7+/", "inTicks": [   0.081,   0.165,   0.248,   0.331,   0.415,   0.498,   0.581,   0.665,   0.748,   0.831,   0.915,   0.998 ]
+    },
+    "autopilot": { "out": "///////////////////////////6y380BQAAAAAABTR/y/r///////rLfzQFAAAAAAAFNH/L+v////////////////////rLfzQFAAAAAAAAAAAAAAAAAAAABTR/y/r/", "inTicks": [   0.102,   0.206,   0.31,   0.415,   0.519,   0.623,   0.727,   0.831,   0.935 ]
     }
   }
 };

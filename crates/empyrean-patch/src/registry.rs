@@ -202,6 +202,12 @@ pub const DEBUG_LIVE: &str = "live";
 /// detail (every LED).
 pub const DEBUG_DETAIL: &str = "detail";
 
+/// The Autopilot node: up to eight faded on/off outputs, one flipped at a
+/// time (gray-code), for bringing Blend layers in and out.
+pub const AUTOPILOT_KIND: &str = "autopilot";
+/// How many outputs an Autopilot node has.
+pub const AUTOPILOT_OUTPUTS: usize = 8;
+
 /// Node kinds the evaluator runs on the CPU every frame (Scalar/Event
 /// tier). A Code node's tier is per instance: see `NodeInst::is_cpu`.
 pub fn is_cpu_kind(kind: &str) -> bool {
@@ -230,6 +236,7 @@ pub fn is_cpu_kind(kind: &str) -> bool {
             | "delay"
             | "event_merge"
             | "sequence"
+            | AUTOPILOT_KIND
     )
 }
 
@@ -1941,6 +1948,46 @@ pub const TYPES: &[NodeType] = &[
             num("v6", "Step 6", -8.0, 8.0, 0.75, "Value at step 6."),
             num("v7", "Step 7", -8.0, 8.0, 0.5, "Value at step 7."),
             num("v8", "Step 8", -8.0, 8.0, 0.25, "Value at step 8."),
+        ],
+    },
+    NodeType {
+        id: AUTOPILOT_KIND,
+        label: "Autopilot",
+        category: Category::ScalarOp,
+        group: Group::Motion,
+        description: "Brings things in and out one at a time, so a patch nobody touches keeps changing what is in it. Every Period seconds it flips one of its first Count outputs, chosen at random (on to off, or off to on), never leaving fewer than Min on, and each output fades between 0 and 1 over Fade seconds. Wire the outputs into a Blend's layer opacities, or anything's brightness. It follows the crew's autopilot: with the walk off it only flips on `step`, and the walk speed scales the period. Outputs past Count stay at 0.",
+        inputs: &[port("step", Shape::Event, "Flips one now, and starts the period again.")],
+        outputs: &[
+            port("out1", Shape::Scalar, "Output 1: 0 (off) to 1 (on), faded."),
+            port("out2", Shape::Scalar, "Output 2."),
+            port("out3", Shape::Scalar, "Output 3."),
+            port("out4", Shape::Scalar, "Output 4."),
+            port("out5", Shape::Scalar, "Output 5."),
+            port("out6", Shape::Scalar, "Output 6."),
+            port("out7", Shape::Scalar, "Output 7."),
+            port("out8", Shape::Scalar, "Output 8."),
+            port("flip", Shape::Event, "Fires on every flip."),
+        ],
+        params: &[
+            num("count", "Count", 2.0, 8.0, 4.0, "How many outputs take part (rounded).").rounded(),
+            num(
+                "min_on",
+                "Min on",
+                0.0,
+                8.0,
+                2.0,
+                "Fewest outputs left on (rounded); at Count or more, all stay on.",
+            )
+            .rounded(),
+            num(
+                "period",
+                "Period",
+                2.0,
+                600.0,
+                30.0,
+                "Seconds between flips at the crew's default walk speed.",
+            ),
+            num("fade", "Fade", 0.0, 20.0, 4.0, "Seconds an output takes to fade in or out; 0 cuts."),
         ],
     },
     // -- Generators ---------------------------------------------------------
