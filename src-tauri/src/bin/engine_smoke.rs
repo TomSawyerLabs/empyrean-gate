@@ -25,6 +25,7 @@ struct Options {
     suite: bool,
     patch: bool,
     seams: bool,
+    stacks: bool,
     pixels: u32,
     layers: usize,
     effects: usize,
@@ -41,6 +42,7 @@ impl Default for Options {
             suite: false,
             patch: false,
             seams: false,
+            stacks: false,
             pixels: 24_192,
             layers: AppConfig::default().layers.len(),
             effects: 0,
@@ -148,6 +150,9 @@ fn run() -> Result<()> {
 
     if options.patch {
         return run_patch_demo(&mut engine, &options);
+    }
+    if options.stacks {
+        return stack_patch_check(&mut engine, options.pixels);
     }
     // The plain smoke run checks seams too; `--seams` checks only them.
     if options.seams || args.is_empty() {
@@ -862,6 +867,245 @@ fn seam_check(engine: &mut Engine, pixels: u32) -> Result<()> {
     Ok(())
 }
 
+/// Frames (at 60 fps) at which a stack and its patch are compared: just up,
+/// a few seconds in, and after their phases have run a while.
+const STACK_CHECK_FRAMES: [u32; 3] = [30, 240, 900];
+
+/// Mean per-channel difference (0-255) a converted stack may show against the
+/// layer stack at any checked frame: half a code value. The first run
+/// (plans/live-patches-and-ai.md, step 2f) measured 0.09 at worst, Entheos'
+/// bass term, which the converter leaves out.
+const STACK_TOLERANCE: f64 = 0.5;
+
+/// Every scene study and the default stack, rendered through the layer stack
+/// and as the patch `stack::to_patch` makes of it, from the same inputs. The
+/// walk is off on both sides (it is random), so what is compared is each
+/// layer at its sliders, its phase, and its audio couplings.
+fn stack_patch_check(engine: &mut Engine, pixels: u32) -> Result<()> {
+    use empyrean_patch::stack::{Stack, to_patch};
+    engine.ensure_capacity(pixels);
+    let (spokes, pixels_per_spoke) = geometry_for(pixels);
+    let cfg = AppConfig::default();
+    let default_stack = Stack {
+        name: "Default stack".into(),
+        layers: cfg.layers.clone(),
+        master_speed: cfg.render.master_speed,
+        walk_enabled: cfg.render.walk_enabled,
+        walk_layers: cfg.render.walk_layers,
+        walk_min_layers: cfg.render.walk_min_layers,
+        walk_speed: cfg.render.walk_speed,
+        walk_depth: cfg.render.walk_depth,
+    };
+    let stacks = std::iter::once(default_stack)
+        .chain(empyrean_patch::presets::scenes().iter().map(|s| s.stack()));
+
+    println!(
+        "stack vs patch (mean |delta| per channel, 0-255, at frames {STACK_CHECK_FRAMES:?}):"
+    );
+    let mut failures = Vec::new();
+    for mut stack in stacks {
+        // The walk wanders at random; the layer walk fades layers in and out.
+        stack.walk_layers = false;
+        let mut doc = to_patch(&stack).doc;
+        doc.name = stack.name.clone();
+        let base = make_inputs(
+            &Scenario {
+                name: stack.name.clone(),
+                pixels,
+                layers: 0,
+                effects: 0,
+                dabs: 0,
+                video_only: false,
+            },
+            spokes,
+            pixels_per_spoke,
+        );
+        let has_video = stack
+            .layers
+            .iter()
+            .any(|l| l.enabled && l.kind == LayerKind::Video);
+        let mut base = base;
+        if has_video {
+            base.globals.video_width = BENCH_VIDEO_DIMENSION;
+            base.globals.video_height = BENCH_VIDEO_DIMENSION;
+            base.globals.video_active = 1;
+        }
+
+        let stack_frames = render_stack_frames(engine, &stack, &base, has_video)?;
+        let patch_frames = render_patch_frames(engine, &doc, &base, has_video)?;
+        let diffs: Vec<f64> = stack_frames
+            .iter()
+            .zip(&patch_frames)
+            .map(|(a, b)| mean_abs_diff(a, b))
+            .collect();
+        let worst = diffs.iter().copied().fold(0.0, f64::max);
+        let verdict = if worst <= STACK_TOLERANCE {
+            "ok"
+        } else {
+            failures.push(format!("{} differs by {worst:.2}", stack.name));
+            "DIFFERS"
+        };
+        let shown: Vec<String> = diffs.iter().map(|d| format!("{d:6.2}")).collect();
+        // A black frame on both sides would compare equal: show the levels.
+        let level = |frames: &[Vec<u8>]| {
+            frames.iter().map(|f| mean_abs_diff(f, &vec![0; f.len()])).sum::<f64>()
+                / frames.len().max(1) as f64
+        };
+        println!(
+            "  {:<32} {}  (levels {:5.1} / {:5.1})  {verdict}",
+            stack.name,
+            shown.join(" "),
+            level(&stack_frames),
+            level(&patch_frames)
+        );
+    }
+    engine
+        .set_patch_shader(None)
+        .context("clear the patch pipeline")?;
+    if !failures.is_empty() {
+        bail!(
+            "stack vs patch check failed (tolerance {STACK_TOLERANCE}):\n  {}",
+            failures.join("\n  ")
+        );
+    }
+    println!("stack vs patch OK");
+    Ok(())
+}
+
+/// The frames `STACK_CHECK_FRAMES` picks out, keeping the time, beat and
+/// video the same for both renders.
+fn advance_check_inputs(inputs: &mut FrameInputs, frame: u32, has_video: bool) {
+    let time = frame as f32 / 60.0;
+    inputs.globals.time = time;
+    inputs.video_upload = (has_video && frame == 0).then(benchmark_video_frame);
+    for (i, audio) in inputs.audio.iter_mut().enumerate() {
+        audio.beat_phase = (time * audio.bpm / 60.0 + i as f32 * 0.17).fract();
+    }
+}
+
+/// Read the frame back: the output lags a frame, so render once more.
+fn settled_frame(engine: &mut Engine, inputs: &FrameInputs) -> Result<Vec<u8>> {
+    let mut last = None;
+    for _ in 0..2 {
+        if let Some(rgb) = engine.render(inputs)? {
+            last = Some(rgb.to_vec());
+        }
+    }
+    last.context("engine produced no frame")
+}
+
+/// The layer stack as the frame loop renders it with the walk off: each
+/// enabled layer at its sliders, phase integrated as `engine/mod.rs` does.
+fn render_stack_frames(
+    engine: &mut Engine,
+    stack: &empyrean_patch::stack::Stack,
+    base: &FrameInputs,
+    has_video: bool,
+) -> Result<Vec<Vec<u8>>> {
+    engine
+        .set_patch_shader(None)
+        .context("clear the patch pipeline")?;
+    let mut inputs = base.clone();
+    let layers: Vec<LayerCfg> = stack
+        .layers
+        .iter()
+        .filter(|l| l.enabled)
+        .map(|l| walk_centre(stack, l))
+        .collect();
+    let mut phases = vec![0f64; layers.len()];
+    let dt = 1.0 / 60.0;
+    let last = *STACK_CHECK_FRAMES.last().unwrap();
+    let mut frames = Vec::new();
+    for frame in 0..=last {
+        advance_check_inputs(&mut inputs, frame, has_video);
+        inputs.layers.clear();
+        for (l, phase) in layers.iter().zip(&mut phases) {
+            let level = inputs.audio[(l.audio_source as usize).min(MAX_AUDIO_SOURCES - 1)].level;
+            *phase += (l.phase_rate(level) * l.speed * stack.master_speed * dt) as f64;
+            if let Some(p) = l.phase_period() {
+                *phase = phase.rem_euclid(p);
+            }
+            if l.is_invisible() {
+                continue;
+            }
+            let (gpu_phase, epoch) = l.split_phase(*phase);
+            inputs.layers.push(l.to_gpu(gpu_phase, epoch));
+        }
+        inputs.globals.layer_count = inputs.layers.len() as u32;
+        if STACK_CHECK_FRAMES.contains(&frame) {
+            frames.push(settled_frame(engine, &inputs)?);
+        } else {
+            engine.render(&inputs)?;
+        }
+    }
+    Ok(frames)
+}
+
+/// A layer as the walk renders it at the centre of its wander: the walk's
+/// clamps (`walked_layer` in `engine/mod.rs`) with every offset at zero. On
+/// air these hold whenever the walk is on, so a slider saved outside its range
+/// (Original Gate's harmonic rings) shows clamped, and the converter clamps
+/// it the same way.
+fn walk_centre(stack: &empyrean_patch::stack::Stack, l: &LayerCfg) -> LayerCfg {
+    let mut out = l.clone();
+    if stack.walk_enabled && l.walk_amount * stack.walk_depth > 0.0 {
+        out.scale = l.scale.clamp(0.05, 6.0);
+        out.hue_range = l.hue_range.clamp(0.0, 1.0);
+        out.brightness = l.brightness.clamp(0.0, 2.0);
+        out.param_a = l.param_a.clamp(0.0, 1.0);
+        out.param_b = l.param_b.clamp(0.0, 1.0);
+        out.param_c = l.param_c.clamp(0.0, 1.0);
+    }
+    out
+}
+
+/// The converted patch, evaluated with drift off (knobs at their set values).
+fn render_patch_frames(
+    engine: &mut Engine,
+    doc: &patch::PatchDoc,
+    base: &FrameInputs,
+    has_video: bool,
+) -> Result<Vec<Vec<u8>>> {
+    let prog = patch::codegen::compile(doc)
+        .map_err(|e| anyhow::anyhow!("{}: {e}", doc.name))?;
+    let shader = empyrean_gate_lib::engine::PatchShader::main(&prog);
+    engine
+        .set_patch_shader(Some(&shader))
+        .with_context(|| format!("{}: patch pipeline build", doc.name))?;
+    let mut rt = patch::eval::Runtime::new(prog);
+    let mut inputs = base.clone();
+    inputs.layers.clear();
+    inputs.globals.layer_count = 0;
+    let last = *STACK_CHECK_FRAMES.last().unwrap();
+    let mut frames = Vec::new();
+    for frame in 0..=last {
+        advance_check_inputs(&mut inputs, frame, has_video);
+        let slab = rt.eval(&patch::eval::EvalInputs {
+            dt: 1.0 / 60.0,
+            master_speed: 1.0,
+            master_brightness: 1.0,
+            master_hue: 0.0,
+            master_hue_amount: 0.0,
+            audio: &inputs.audio,
+            yaw: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+            shake: 0.0,
+            effect_seq: 0,
+            dj_link: patch::eval::DjLinkInputs::default(),
+            touch: &empyrean_patch::touch::NO_TOUCH,
+            drift: Default::default(),
+        });
+        inputs.patch_params = Some(slab.to_vec());
+        if STACK_CHECK_FRAMES.contains(&frame) {
+            frames.push(settled_frame(engine, &inputs)?);
+        } else {
+            engine.render(&inputs)?;
+        }
+    }
+    Ok(frames)
+}
+
 fn mean_abs_diff(a: &[u8], b: &[u8]) -> f64 {
     let total: u64 = a.iter().zip(b).map(|(x, y)| u64::from(x.abs_diff(*y))).sum();
     total as f64 / a.len().max(1) as f64
@@ -930,6 +1174,7 @@ fn parse_options(args: &[String]) -> Result<Options> {
             "--suite" => options.suite = true,
             "--patch" => options.patch = true,
             "--seams" => options.seams = true,
+            "--stacks" => options.stacks = true,
             "--warmup" => options.warmup_frames = parse_next(args, &mut i, "--warmup")?,
             "--frames" => options.measured_frames = parse_next(args, &mut i, "--frames")?,
             "--fps-budget" => options.fps_budget = parse_next(args, &mut i, "--fps-budget")?,
@@ -1033,6 +1278,8 @@ Usage: engine-smoke [OPTIONS]\n\n\
   --patch              Render the node-graph patch demo (codegen end-to-end)\n\
   --seams              Only check every layer for a jump at the beat wrap\n\
                        (the plain no-argument run checks it too)\n\
+  --stacks             Render every scene study and the default stack as\n\
+                       layers and as the patch each converts to, and diff\n\
   --pixels N           Total pixels for a custom scenario (max 500000)\n\
   --layers N           Active layers (1..24)\n\
   --effects N          Concurrent effects (0..32)\n\

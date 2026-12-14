@@ -704,6 +704,10 @@ Useful during pattern development:
   wrap (`-- --seams` runs only that): a pattern must change no more a frame
   either side of the beat than a frame either side of mid-beat, so a hit rises
   over a couple of frames (`beat_hit` in `gate.wgsl`) instead of cutting in.
+- `cargo run --release --bin engine-smoke -- --stacks` — renders every scene
+  study and the default stack through the layer stack and as the patch
+  `stack::to_patch` converts it to, with the walk off, and fails if any frame
+  differs by more than half a code value on average.
 - Walked params that `gate.wgsl` floors or thresholds belong in
   `LayerKind::discrete_params`, and direction flags compare with `>= 0.5`; a
   unit test reads the shader and enforces both.

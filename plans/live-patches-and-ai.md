@@ -198,7 +198,7 @@ offer the same tools with the same names, schemas and descriptions.
 1. [x] **Drift on exposed knobs + an `autopilot` node** (B.1, B.2).
        Move the OU / dwell / gray-code code from the engine into the patch
        runtime. (Random's Walk / Smooth modes already cover a wired walk.)
-2. [ ] **(current)** **Stack → patch converter** (`crates/empyrean-patch`): layers + scene
+2. [x] **Stack → patch converter** (`crates/empyrean-patch`): layers + scene
        masters → PatchDoc; pixel-diff every scene study and the default stack
        both ways in engine-smoke. Scene studies become generated presets.
        Port the four missing generators (EntheosWeave, BrcMap, BrcPlan,
@@ -222,13 +222,13 @@ offer the same tools with the same names, schemas and descriptions.
        - [x] 2d. `empyrean_patch::stack::to_patch(&Stack) -> PatchDoc`:
          generators → one Blend (layers ≤ 8, chained past 8, base unwired =
          black, as the stack starts) → Output. Mapping rules in Findings.
-       - [ ] 2e. **(current)** Scene studies: `src/scenes.ts` data moves to one JSON file
+       - [x] 2e. Scene studies: `src/scenes.ts` data moves to one JSON file
          in the crate (expanded `LayerCfg`s), read by the UI as before and
          converted to presets by the crate at load. One source.
-       - [ ] 2f. engine-smoke renders every scene study and the default
+       - [x] 2f. engine-smoke renders every scene study and the default
          stack both ways and reports a per-scene difference; tolerance set
          from the first run.
-3. [ ] **Agents, typed** (C.1, C.2, C.4, C.5, C.6): key in Settings → Access →
+3. [ ] **(current)** **Agents, typed** (C.1, C.2, C.4, C.5, C.6): key in Settings → Access →
        AI, sessions, tools, panel.
 4. [ ] **Voice** (C.3): 🎤 button, PCM over WS, transcribe.cpp + Silero VAD
        on the Gate machine; checked on the Gate machine and an iPhone in a
@@ -280,7 +280,15 @@ offer the same tools with the same names, schemas and descriptions.
     `speed·hue_range·0.1/0.03`; Waveform depth and Fire reach take their
     audio term in node units.
   - The walk clamps `param_a..c` to 0..1, so the converter does too
-    (Original Gate's radial waves author 3 and 4).
+    (Original Gate's radial waves author 3 and 4). The engine-smoke check
+    therefore renders the stack at the walk's centre (its clamps, zero
+    offsets): with the walk off the raw 3 and 4 differed by 16.7 code
+    values against the patch; clamped, 0.00.
+  - `engine-smoke --stacks`, first run (Intel UHD, walk off, frames 30,
+    240 and 900, mean |delta| per channel 0-255): 0.00 for the default
+    stack and 17 scenes, Golden Rose 0.01, Entheos 0.09 (the bass term the
+    converter leaves out). Tolerance 0.5. Not part of the plain smoke run
+    (≈36k frames).
   - Walked params become exposed knobs with drift = the layer's walk
     radius ÷ (0.15 × knob range) × walk_amount × walk_depth, capped at 1.
   - `walk_layers` → an Autopilot node (Count = enabled layers ≤ 8, Min on,
@@ -306,7 +314,10 @@ offer the same tools with the same names, schemas and descriptions.
       `walk_speed` (`dae9ca4`), generator fades and knobs (`5c6dba3`), the
       last four generators (`e813c13`), `stack::to_patch` with 10 tests
       (every kind validates and compiles; couplings exact in eval).
-- [ ] step 2e–2f: scene studies as one JSON source; engine-smoke pixel diff.
+- [x] 2026-12-13: 2e, scene studies as one JSON source read by the UI and
+      converted to built-in presets (`c28d1c7`), reversible speeds
+      (`5d495d4`); 2f, `engine-smoke --stacks`: every scene and the default
+      stack within 0.09 of a code value of its patch.
 
 ## Open questions
 
