@@ -9,6 +9,7 @@ export const applyOps: (a: number, b: number, c: number, d: number) => [number, 
 export const codeReference: () => [number, number];
 export const convertToCode: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const effect_kinds: () => [number, number];
+export const frameStats: (a: number, b: number, c: number, d: number) => [number, number];
 export const groups: () => [number, number];
 export const limits: () => [number, number];
 export const migrate: (a: number, b: number) => [number, number, number, number];

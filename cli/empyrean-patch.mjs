@@ -5909,62 +5909,6 @@ function toBase64(bytes) {
     s += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(s);
 }
-var HUE_NAMES = [
-  "red",
-  "orange",
-  "yellow",
-  "chartreuse",
-  "green",
-  "spring green",
-  "cyan",
-  "azure",
-  "blue",
-  "violet",
-  "magenta",
-  "rose"
-];
-function frameStats(rgb, geometry) {
-  let { spokes, pixels } = geometry, total = spokes * pixels, bins = new Float64Array(13), radial = new Float64Array(8), angular = new Float64Array(8), lit = 0, sum = 0, peak = 0;
-  for (let s = 0;s < spokes; s++) {
-    let sector = Math.min(7, Math.floor(s / spokes * 8));
-    for (let i = 0;i < pixels; i++) {
-      let o = (s * pixels + i) * 3, r = rgb[o] / 255, g = rgb[o + 1] / 255, b = rgb[o + 2] / 255, max = Math.max(r, g, b), min = Math.min(r, g, b);
-      if (sum += max, peak = Math.max(peak, max), radial[Math.min(7, Math.floor(i / pixels * 8))] += max, angular[sector] += max, max <= 0.04)
-        continue;
-      if (lit++, (max - min) / max < 0.2) {
-        bins[12] += max;
-        continue;
-      }
-      bins[Math.round(hueOf(r, g, b, max, min) * 12) % 12] += max;
-    }
-  }
-  let weight = bins.reduce((a, b) => a + b, 0), colors = [...bins].map((w, n) => ({
-    name: n === 12 ? "white" : HUE_NAMES[n],
-    hue: n === 12 ? null : n / 12,
-    share: weight > 0 ? w / weight : 0
-  })).filter((c) => c.share >= 0.05).sort((a, b) => b.share - a.share).slice(0, 4).map((c) => ({ ...c, share: round(c.share) }));
-  return {
-    lit: round(lit / total),
-    mean: round(sum / total),
-    peak: round(peak),
-    colors,
-    radial: [...radial].map((v) => round(v / (spokes * (pixels / 8)))),
-    angular: [...angular].map((v) => round(v / (spokes / 8 * pixels)))
-  };
-}
-function hueOf(r, g, b, max, min) {
-  let d = max - min, h;
-  if (max === r)
-    h = ((g - b) / d + 6) % 6;
-  else if (max === g)
-    h = (b - r) / d + 2;
-  else
-    h = (r - g) / d + 4;
-  return h / 6;
-}
-function round(v) {
-  return Math.round(v * 1000) / 1000;
-}
 
 // src/types.ts
 var PATCH_FORMAT = 7;
@@ -8133,7 +8077,7 @@ function createPatchApi(host) {
         throw Error("Nothing renders here, so there is nothing to look at.");
       let frames = await host.capture(options), size = Math.max(64, Math.min(1024, Math.round(options.size ?? 384))), pictures = frames.map((f) => renderRing(f.rgb, host.geometry, { size })), sheet = (options.sheet ?? !0) && pictures.length > 1, cols = Math.ceil(Math.sqrt(pictures.length)), images = sheet ? [await encodePng(contactSheet(pictures, cols))] : await Promise.all(pictures.map((p) => encodePng(p))), times = frames.map((f) => `t=${f.t}s`).join(", "), layout = sheet ? `One picture of ${frames.length} frames (${times}), ${cols} per row, left to right then down.` : frames.length > 1 ? `${frames.length} pictures, one per frame (${times}).` : `One frame (${times}).`;
       return {
-        frames: frames.map((f) => ({ t: f.t, stats: frameStats(f.rgb, host.geometry) })),
+        frames: frames.map((f) => ({ t: f.t, stats: core.frameStats(f.rgb, host.geometry.spokes, host.geometry.pixels) })),
         images,
         layout: `${layout} Laid out as the gate's own operator preview draws it (spoke 0 at the bottom, counter-clockwise); each picture ${size} px square.`
       };
@@ -8595,6 +8539,15 @@ function effect_kinds() {
     wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
   }
 }
+function frameStats(rgb, spokes, pixels) {
+  let deferred2_0, deferred2_1;
+  try {
+    let ptr0 = passArray8ToWasm0(rgb, wasm.__wbindgen_malloc), len0 = WASM_VECTOR_LEN, ret = wasm.frameStats(ptr0, len0, spokes, pixels);
+    return deferred2_0 = ret[0], deferred2_1 = ret[1], getStringFromWasm0(ret[0], ret[1]);
+  } finally {
+    wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+  }
+}
 function groups() {
   let deferred1_0, deferred1_1;
   try {
@@ -8763,6 +8716,10 @@ function getUint8ArrayMemory0() {
     cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
   return cachedUint8ArrayMemory0;
 }
+function passArray8ToWasm0(arg, malloc) {
+  let ptr = malloc(arg.length * 1, 1) >>> 0;
+  return getUint8ArrayMemory0().set(arg, ptr / 1), WASM_VECTOR_LEN = arg.length, ptr;
+}
 function passArrayF32ToWasm0(arg, malloc) {
   let ptr = malloc(arg.length * 4, 4) >>> 0;
   return getFloat32ArrayMemory0().set(arg, ptr / 4), WASM_VECTOR_LEN = arg.length, ptr;
@@ -8900,6 +8857,9 @@ function loadPatchCore(wasmBytes) {
     },
     restoreMedia(doc, open) {
       return JSON.parse(restoreMedia(JSON.stringify(doc), open ? JSON.stringify(open) : ""));
+    },
+    frameStats(rgb, spokes, pixels) {
+      return JSON.parse(frameStats(rgb, spokes, pixels));
     }
   })), loading;
 }
@@ -17775,24 +17735,24 @@ class StdioServerTransport {
 }
 
 // src/agent/dj.ts
-var ACTIONS = ["play", "cue", "cue_release", "loop", "exit_loop", "beat_jump", "hot_cue", "load", "fader", "master"], round2 = (v, places = 3) => Math.round(v * 10 ** places) / 10 ** places;
+var ACTIONS = ["play", "cue", "cue_release", "loop", "exit_loop", "beat_jump", "hot_cue", "load", "fader", "master"], round = (v, places = 3) => Math.round(v * 10 ** places) / 10 ** places;
 function describeDj(state, startAt = 0) {
   let recent = {};
   for (let e of DJ_EVENTS) {
     let f = state.lastFired[e];
     if (f && state.time - f.at < 30)
-      recent[e] = `${round2(state.time - f.at, 1)} s ago, deck ${f.player}`;
+      recent[e] = `${round(state.time - f.at, 1)} s ago, deck ${f.player}`;
   }
   let outputs = {};
   for (let name of DJ_SCALARS)
-    outputs[name] = round2(state.outputs[name]);
+    outputs[name] = round(state.outputs[name]);
   return {
     connected: state.connected,
     auto: state.auto,
-    time: round2(state.time, 2),
+    time: round(state.time, 2),
     start_at: startAt,
     bpm: state.bpm,
-    crossfader: round2(state.crossfader, 2),
+    crossfader: round(state.crossfader, 2),
     followed: state.followed,
     decks: state.decks.map((d) => ({
       deck: d.player,
@@ -17801,7 +17761,7 @@ function describeDj(state, startAt = 0) {
       beat: d.track === null ? null : `${d.beat} of ${d.beats} (bar beat ${d.beatInBar})`,
       phrase: d.phrase ? `${d.phrase.kind} (phrase ${d.phrase.number}), ${Math.round(d.phrase.progress * 100)}%${d.phrase.fill ? ", fill-in" : ""}` : null,
       loop: d.loopBeats === null ? null : `${d.loopBeats} beats${d.looping ? "" : " (set, not playing)"}`,
-      fader: round2(d.fader, 2),
+      fader: round(d.fader, 2),
       on_air: d.onAir,
       master: d.master
     })),

@@ -281,6 +281,12 @@ export function convertToCode(doc: string, id: string): string;
 export function effect_kinds(): string;
 
 /**
+ * What one frame of `spokes` × `pixels` RGB bytes looks like, in numbers
+ * (`empyrean_patch::agent::stats`), as JSON.
+ */
+export function frameStats(rgb: Uint8Array, spokes: number, pixels: number): string;
+
+/**
  * The palette groups in order, as JSON `[{"id", "label", "blurb"}]`.
  */
 export function groups(): string;
@@ -357,6 +363,7 @@ export interface InitOutput {
     readonly codeReference: () => [number, number];
     readonly convertToCode: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly effect_kinds: () => [number, number];
+    readonly frameStats: (a: number, b: number, c: number, d: number) => [number, number];
     readonly groups: () => [number, number];
     readonly limits: () => [number, number];
     readonly migrate: (a: number, b: number) => [number, number, number, number];

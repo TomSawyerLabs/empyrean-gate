@@ -843,6 +843,29 @@ export function effect_kinds() {
 }
 
 /**
+ * What one frame of `spokes` × `pixels` RGB bytes looks like, in numbers
+ * (`empyrean_patch::agent::stats`), as JSON.
+ * @param {Uint8Array} rgb
+ * @param {number} spokes
+ * @param {number} pixels
+ * @returns {string}
+ */
+export function frameStats(rgb, spokes, pixels) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passArray8ToWasm0(rgb, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.frameStats(ptr0, len0, spokes, pixels);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * The palette groups in order, as JSON `[{"id", "label", "blurb"}]`.
  * @returns {string}
  */
@@ -1162,6 +1185,13 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {
