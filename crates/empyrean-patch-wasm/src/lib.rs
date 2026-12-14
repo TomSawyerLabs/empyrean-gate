@@ -214,6 +214,14 @@ pub fn restore_media(doc: &str, open: &str) -> Result<String, JsError> {
     )))
 }
 
+/// What one frame of `spokes` × `pixels` RGB bytes looks like, in numbers
+/// (`empyrean_patch::agent::stats`), as JSON.
+#[wasm_bindgen(js_name = frameStats)]
+pub fn frame_stats(rgb: &[u8], spokes: u32, pixels: u32) -> String {
+    serde_json::to_string(&empyrean_patch::agent::stats::frame_stats(rgb, spokes as usize, pixels as usize))
+        .expect("stats serialize")
+}
+
 /// Effect kinds in GPU-id order, by their serde (wire) names.
 #[wasm_bindgen]
 pub fn effect_kinds() -> String {

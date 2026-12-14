@@ -52,6 +52,27 @@ export interface GuideOptions {
 }
 
 /** A node type in brief, as an agent lists them. */
+/** What a frame looks like, in numbers: enough for an agent that cannot see
+ * the picture to tell black from lit, one color from many, still from moving
+ * (compare two frames). */
+export interface FrameStats {
+  /** Share of LEDs visibly lit (brightest channel over 4%). */
+  lit: number;
+  /** Mean brightness over all LEDs, 0..1 (brightest channel). */
+  mean: number;
+  /** Brightest LED, 0..1. */
+  peak: number;
+  /** Hues of the lit LEDs, biggest share first (at most four), from a
+   * twelve-bin histogram; `hue` 0..1 (0 red, 1/3 green, 2/3 blue). Unsaturated
+   * light counts as `white`. */
+  colors: { name: string; hue: number | null; share: number }[];
+  /** Mean brightness per ring band, outer edge first (eight bands). */
+  radial: number[];
+  /** Mean brightness per eighth of the circle, from spoke 0 (bottom)
+   * counter-clockwise. */
+  angular: number[];
+}
+
 export interface NodeSummary {
   kind: string;
   label: string;
@@ -109,6 +130,8 @@ export interface PatchCore {
   withoutMedia(doc: PatchDoc): PatchDoc;
   /** `doc` with the pictures `withoutMedia` left out put back from `open`. */
   restoreMedia(doc: PatchDoc, open: PatchDoc | null): PatchDoc;
+  /** What one frame (`spokes` × `pixels` RGB, spoke-major) looks like, in numbers. */
+  frameStats(rgb: Uint8Array, spokes: number, pixels: number): FrameStats;
   /** Compile a patch for an array of `spokes` × `pixels`; throws the
    * validation/codegen message when it cannot run. */
   createSim(doc: PatchDoc, spokes: number, pixels: number, innerOverOuter: number): wasm.PatchSim;
@@ -158,6 +181,9 @@ export function loadPatchCore(wasmBytes?: BufferSource): Promise<PatchCore> {
     },
     restoreMedia(doc, open) {
       return JSON.parse(wasm.restoreMedia(JSON.stringify(doc), open ? JSON.stringify(open) : "")) as PatchDoc;
+    },
+    frameStats(rgb, spokes, pixels) {
+      return JSON.parse(wasm.frameStats(rgb, spokes, pixels)) as FrameStats;
     },
   }));
   return loading;

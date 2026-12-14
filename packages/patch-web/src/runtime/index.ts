@@ -26,7 +26,7 @@ import { FrameHistory } from "./history";
 import { synthScope, TestFilm, type VideoSource } from "./standins";
 import { LoopStats, type RuntimeStats } from "./stats";
 
-export { loadPatchCore, type Limits, type PatchCore } from "./core";
+export { loadPatchCore, type FrameStats, type Limits, type PatchCore } from "./core";
 export { requestGateDevice, screenToPolar, ShaderError, WebGpuUnavailable, type Geometry } from "./gpu";
 export {
   CRATE,
@@ -66,10 +66,8 @@ export {
 export {
   contactSheet,
   encodePng,
-  frameStats,
   renderRing,
   toBase64,
-  type FrameStats,
   type Picture,
   type RingOptions,
 } from "./ring";

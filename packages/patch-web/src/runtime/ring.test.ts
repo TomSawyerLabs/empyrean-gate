@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { inflateSync } from "node:zlib";
-import { contactSheet, encodePng, frameStats, renderRing, toBase64 } from "./ring";
+import { contactSheet, encodePng, renderRing, toBase64 } from "./ring";
 
 const G = { spokes: 8, pixels: 16, innerOverOuter: 0.32 };
 
@@ -68,33 +68,5 @@ describe("encodePng", () => {
     const raw = inflateSync(png.subarray(41, 41 + len));
     expect([...raw]).toEqual([0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 9, 9, 9]);
     expect(toBase64(png).startsWith("iVBORw0KGgo")).toBe(true);
-  });
-});
-
-describe("frameStats", () => {
-  test("black is unlit with no colors", () => {
-    const s = frameStats(frame(() => [0, 0, 0]), G);
-    expect(s.lit).toBe(0);
-    expect(s.mean).toBe(0);
-    expect(s.colors).toEqual([]);
-  });
-
-  test("names the hues and where the light is", () => {
-    // Outer half red, inner half blue, only on the first half of the spokes.
-    const s = frameStats(
-      frame((sp, i) => (sp >= G.spokes / 2 ? [0, 0, 0] : i < G.pixels / 2 ? [255, 0, 0] : [0, 0, 255])),
-      G,
-    );
-    expect(s.lit).toBe(0.5);
-    expect(s.peak).toBe(1);
-    expect(s.colors.map((c) => c.name).sort()).toEqual(["blue", "red"]);
-    expect(s.angular.slice(0, 4).every((v) => v === 1)).toBe(true);
-    expect(s.angular.slice(4).every((v) => v === 0)).toBe(true);
-    expect(s.radial.every((v) => v === 0.5)).toBe(true);
-  });
-
-  test("unsaturated light is white", () => {
-    const s = frameStats(frame(() => [200, 200, 210]), G);
-    expect(s.colors[0]!.name).toBe("white");
   });
 });

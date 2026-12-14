@@ -4,10 +4,10 @@
 // playground, the gate app and the command-line server each provide a host;
 // `tools.ts` turns this into tool definitions (WebMCP, MCP).
 
-import type { GuideOptions, PatchCore } from "../runtime/core";
+import type { FrameStats, GuideOptions, PatchCore } from "../runtime/core";
 import type { Geometry } from "../runtime/gpu";
 import type { CaptureOptions, CapturedFrame } from "../runtime/index";
-import { contactSheet, encodePng, frameStats, renderRing, type FrameStats } from "../runtime/ring";
+import { contactSheet, encodePng, renderRing } from "../runtime/ring";
 import type { PatchDoc, PatchNodeType } from "../types";
 import { parsePatchFile } from "../editor/files";
 import { arranged, type PatchOp } from "./edit";
@@ -180,7 +180,7 @@ export function createPatchApi(host: PatchHost) {
           ? `${frames.length} pictures, one per frame (${times}).`
           : `One frame (${times}).`;
       return {
-        frames: frames.map((f) => ({ t: f.t, stats: frameStats(f.rgb, host.geometry) })),
+        frames: frames.map((f) => ({ t: f.t, stats: core.frameStats(f.rgb, host.geometry.spokes, host.geometry.pixels) })),
         images,
         layout: `${layout} Laid out as the gate's own operator preview draws it (spoke 0 at the bottom, counter-clockwise); each picture ${size} px square.`,
       };
