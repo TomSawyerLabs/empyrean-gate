@@ -80,6 +80,8 @@ fn flatten_at(
         nodes: Vec::with_capacity(doc.nodes.len()),
         edges: Vec::with_capacity(doc.edges.len()),
         exposed: Vec::with_capacity(doc.exposed.len()),
+        // The outer patch's pace; an inner one's has no say once inlined.
+        walk_speed: doc.walk_speed,
     };
     // Each sub-patch node's ports → (flattened node, param or port): its
     // knobs, its Patch in inputs, its Patch out outputs.

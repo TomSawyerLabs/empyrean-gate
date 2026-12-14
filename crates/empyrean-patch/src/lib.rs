@@ -241,6 +241,15 @@ pub struct PatchDoc {
     /// Params promoted to remote play surfaces (the Control tab) and, when
     /// this patch is used as a Sub-patch, to that node's input ports.
     pub exposed: Vec<ExposedParam>,
+    /// How fast this patch's autopilot walks, as a multiple of the crew's
+    /// walk speed: its drifting knobs and Autopilot nodes. 1 is the crew's
+    /// own pace; a slow ambient patch sets less (0.05..20).
+    #[serde(skip_serializing_if = "is_one")]
+    pub walk_speed: f32,
+}
+
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
 }
 
 impl Default for PatchDoc {
@@ -254,6 +263,7 @@ impl Default for PatchDoc {
             nodes: Vec::new(),
             edges: Vec::new(),
             exposed: Vec::new(),
+            walk_speed: 1.0,
         }
     }
 }

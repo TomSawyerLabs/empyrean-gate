@@ -198,6 +198,9 @@ export interface PatchDoc {
   nodes: PatchNode[];
   edges: PatchEdge[];
   exposed: PatchExposedParam[];
+  /** How fast this patch's autopilot walks, as a multiple of the crew's walk
+   * speed (0.05..20). Absent means 1. */
+  walk_speed?: number;
 }
 
 export interface PatchSummary {

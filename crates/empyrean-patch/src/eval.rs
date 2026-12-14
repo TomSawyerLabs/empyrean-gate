@@ -513,10 +513,16 @@ impl Runtime {
         self.emitted_effects.clear();
         let dt = finite_or(inp.dt, 0.0).clamp(0.0, 0.5);
         let ms = finite_or(inp.master_speed, 0.0).max(0.0);
+        // The patch's own walk pace scales the crew's (`PatchDoc::walk_speed`).
+        let pace = finite_or(self.doc.walk_speed, 1.0).clamp(0.05, 20.0);
+        let walk = DriftInputs {
+            tau: inp.drift.tau / pace,
+            ..inp.drift
+        };
 
         for k in 0..self.drift.len() {
             let base = self.set_value(self.drift[k].node, &self.drift[k].param);
-            self.drift[k].step(base, &inp.drift, dt);
+            self.drift[k].step(base, &walk, dt);
         }
 
         for i in 0..self.prog.cpu_order.len() {
@@ -1108,7 +1114,7 @@ impl Runtime {
                     o.insert("index".into(), index as f32);
                 }
                 registry::AUTOPILOT_KIND => {
-                    self.autopilot(node, dt, &inp.drift);
+                    self.autopilot(node, dt, &walk);
                 }
                 "code" => {
                     // The body sees its inputs (a Scalar's wire or knob, an
@@ -2117,6 +2123,34 @@ mod tests {
         let normal = count(crate::drift::DEFAULT_TAU);
         let fast = count(crate::drift::DEFAULT_TAU / 2.0);
         assert!((fast as f32 / normal as f32 - 2.0).abs() < 0.1, "{normal} vs {fast}");
+    }
+
+    /// A patch's own `walk_speed` scales the crew's: at 0.5 it flips half
+    /// as often, and its drifting knobs wander half as fast.
+    #[test]
+    fn a_patchs_walk_speed_scales_the_crews() {
+        let flips = |walk_speed: f32| {
+            let mut doc = clocked(
+                serde_json::json!([{ "id": "a", "kind": "autopilot", "params": { "period": 4, "fade": 0, "min_on": 0 } }]),
+                serde_json::json!([]),
+            );
+            doc.walk_speed = walk_speed;
+            let mut rt = runtime(doc);
+            (0..60 * 400).filter(|_| autopilot_frame(&mut rt, WALK).1).count()
+        };
+        let (normal, slow) = (flips(1.0), flips(0.5));
+        assert!((normal as f32 / slow as f32 - 2.0).abs() < 0.1, "{normal} vs {slow}");
+
+        let wander = |walk_speed: f32| {
+            let mut doc = drifting_slider(1.0);
+            doc.walk_speed = walk_speed;
+            let mut rt = runtime(doc);
+            rt.reseed_walks(7);
+            drift_trace(&mut rt, DRIFT_ON, 60 * 5)
+        };
+        let step = |t: &[f32]| t.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f32>();
+        let (fast, slow) = (step(&wander(1.0)), step(&wander(0.05)));
+        assert!(slow < fast * 0.5, "{fast} vs {slow}");
     }
 
     #[test]

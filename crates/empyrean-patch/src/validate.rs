@@ -82,6 +82,10 @@ pub enum PatchError {
         param: String,
         detail: &'static str,
     },
+    /// `walk_speed` outside 0.05..20 (or not a number).
+    WalkSpeed {
+        value: f32,
+    },
     TooManyImages {
         count: usize,
     },
@@ -164,6 +168,7 @@ impl fmt::Display for PatchError {
             Self::ExposedDrift { node, param, detail } => {
                 write!(f, "exposed param \"{param}\" of node \"{node}\": {detail}")
             }
+            Self::WalkSpeed { value } => write!(f, "walk_speed {value} is outside 0.05..20"),
         }
     }
 }
@@ -191,6 +196,9 @@ pub fn validate(doc: &PatchDoc) -> Result<Validated, Vec<PatchError>> {
             nodes: doc.nodes.len(),
             edges: doc.edges.len(),
         }]);
+    }
+    if !(0.05..=20.0).contains(&doc.walk_speed) {
+        return Err(vec![PatchError::WalkSpeed { value: doc.walk_speed }]);
     }
     // Sub-patches are judged inlined: the same checks, on what will render.
     if crate::flatten::has_subpatches(doc) {
@@ -919,5 +927,13 @@ mod tests {
         assert!(drift_err(&doc("opacity", 1.5)));
         assert!(drift_err(&doc("mode", 0.5)), "a Select cannot drift");
         assert!(!drift_err(&doc("mode", 0.0)), "a Select can still be exposed");
+    }
+
+    #[test]
+    fn walk_speed_is_in_range() {
+        let doc = |walk_speed: f32| PatchDoc { walk_speed, ..PatchDoc::default() };
+        let bad = |d: &PatchDoc| matches!(validate(d).err().as_deref(), Some([PatchError::WalkSpeed { .. }]));
+        assert!(!bad(&doc(1.0)) && !bad(&doc(0.05)) && !bad(&doc(20.0)));
+        assert!(bad(&doc(0.0)) && bad(&doc(21.0)) && bad(&doc(f32::NAN)));
     }
 }
