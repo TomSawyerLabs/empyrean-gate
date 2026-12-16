@@ -602,30 +602,71 @@ pub fn media_cell(grey: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// Build a pack (tests, and the smoke binary).
-pub fn encode_pack(title: &str, fps_milli: u32, frames: &[Vec<u8>]) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&(WIDTH as u16).to_le_bytes());
-    out.extend_from_slice(&(HEIGHT as u16).to_le_bytes());
-    out.extend_from_slice(&fps_milli.to_le_bytes());
-    out.extend_from_slice(&(frames.len() as u32).to_le_bytes());
-    out.extend_from_slice(&(title.len() as u16).to_le_bytes());
-    out.extend_from_slice(title.as_bytes());
-    let blobs: Vec<Vec<u8>> = frames
-        .iter()
-        .map(|f| miniz_oxide::deflate::compress_to_vec(f, 6))
-        .collect();
-    let mut at = 0u32;
-    out.extend_from_slice(&at.to_le_bytes());
-    for blob in &blobs {
-        at += blob.len() as u32;
+/// Builds a pack a frame at a time, compressing as it goes (a whole video of
+/// raw frames would be hundreds of megabytes).
+#[derive(Default)]
+pub struct PackBuilder {
+    blobs: Vec<Arc<[u8]>>,
+}
+
+impl PackBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn len(&self) -> usize {
+        self.blobs.len()
+    }
+
+    /// Append one WIDTH × HEIGHT grey frame (not checked here: `Pack::parse`
+    /// refuses a pack with a frame of any other size).
+    pub fn push(&mut self, grey: &[u8]) {
+        self.blobs.push(miniz_oxide::deflate::compress_to_vec(grey, 6).into());
+    }
+
+    /// Show the last frame again (a frame the video's encoder dropped). Black
+    /// when there is none yet.
+    pub fn repeat_last(&mut self) {
+        match self.blobs.last() {
+            Some(last) => self.blobs.push(last.clone()),
+            None => self.push(&[0; PIXELS]),
+        }
+    }
+
+    pub fn finish(self, title: &str, fps_milli: u32) -> Vec<u8> {
+        let mut cut = title.len().min(MAX_TITLE_BYTES);
+        while !title.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let title = &title[..cut];
+        let mut out = Vec::new();
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&(WIDTH as u16).to_le_bytes());
+        out.extend_from_slice(&(HEIGHT as u16).to_le_bytes());
+        out.extend_from_slice(&fps_milli.to_le_bytes());
+        out.extend_from_slice(&(self.blobs.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(title.len() as u16).to_le_bytes());
+        out.extend_from_slice(title.as_bytes());
+        let mut at = 0u32;
         out.extend_from_slice(&at.to_le_bytes());
+        for blob in &self.blobs {
+            at += blob.len() as u32;
+            out.extend_from_slice(&at.to_le_bytes());
+        }
+        for blob in &self.blobs {
+            out.extend_from_slice(blob);
+        }
+        out
     }
-    for blob in &blobs {
-        out.extend_from_slice(blob);
+}
+
+/// Build a pack from whole frames (tests, and the smoke binary).
+pub fn encode_pack(title: &str, fps_milli: u32, frames: &[Vec<u8>]) -> Vec<u8> {
+    let mut pack = PackBuilder::new();
+    for frame in frames {
+        pack.push(frame);
     }
-    out
+    pack.finish(title, fps_milli)
 }
 
 #[cfg(test)]

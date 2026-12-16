@@ -36,7 +36,7 @@ embed), both forms, DJ LINK + manual.
    isn't freely licensed and the repo is public.
 2. **Both a takeover mode and a patch node.**
 3. **DJ LINK sync plus manual start.**
-4. **The browser decodes, the Gate stores** (agent's call, matching Video
+4. *(Superseded by phase 2, decision 8.)* **The browser decodes, the Gate stores** (agent's call, matching Video
    intake): WebCodecs `VideoDecoder` + the `mp4box` demuxer decode every frame
    exactly and faster than real time; `<video>` seeking is too slow (each seek
    decodes from the keyframe) and playback capture drops frames. MP4 only (the
@@ -51,6 +51,52 @@ embed), both forms, DJ LINK + manual.
    silhouettes are, so the takeover pushes the picture outward around the
    hole ("wrap") by default; "flat" (planar, centred) is the alternative.
    Taps turn the picture ("face me"), as DOOM's do.
+
+## Phase 2 (2026-12-16): runtime download, secret page, synced audio, deck element
+
+Cameron: "go for the runtime download and conversion. have a secret queue,
+ideally plays the audio on the device that started it, synced. if the DJ deck
+plays it, it's an element somehow... either a mask of other content when it's
+playing... or just an fixed video somehow is up to the VJ? or different
+versions of the track? idk..."
+
+### Decisions (agent's calls, reported; the deck ones are settings)
+
+7. **The Gate downloads it itself.** `yt-dlp` (already the media resolver's
+   optional provider tool) fetches two streams from a configurable source URL
+   (default the well-known YouTube upload): an H.264 MP4 video-only stream ≤
+   480p to convert, and the m4a audio to play on phones. In the background at
+   startup when nothing is stored, and on demand from the card. No ffmpeg
+   needed (nothing is merged).
+8. **The Gate converts** (replaces decision 4): a `VideoSource` seam with one
+   backend, Windows Media Foundation (Source Reader, hardware transforms on,
+   NV12 out, so the Y plane is the luma). Uploaded files go through the same
+   path, so the browser decoder and `mp4box` go. Other OSes get a clear
+   error until a backend lands (ffmpeg would be the natural one).
+9. **"Secret queue" = a secret cue**, like DOOM's: `/#badapple`, or type
+   "badapple" anywhere. Any client may start it there (and stop it while it is
+   the running game), as with DOOM. The starting device plays the audio and is
+   the clock: it reports its audio position (minus output latency) a few
+   times a second and the array follows it like a deck. If it goes quiet the
+   video runs on free from where it was; a deck playing the track wins.
+10. **A deck makes it an element.** Look setting: **Mask the show** (default
+    for decks: the show plays through the light, silhouettes black; invert
+    swaps) or **Full video**. Versions: when the deck's track length is
+    within 10 s of the video's, it follows the playhead (+ offset); any other
+    version (remix, extended) loops the video beat-matched,
+    `(playhead + offset) × track BPM / 138`.
+
+### Phase 2 steps
+
+- [x] 8 `VideoSource` seam + Media Foundation backend + converter tests
+      (synthetic clip fixture, generated, not footage)
+- [ ] 9 Sources: stored audio, upload goes to the Gate's converter, yt-dlp
+      download with progress in status, startup fetch
+- [ ] 10 Listener clock: socket message, precedence deck > listener > free
+- [ ] 11 Deck element: mask look in the shader, version detection, BPM loop
+- [ ] 12 Secret page `/#badapple` + typed code; card updates; drop
+      `badAppleImport.ts`'s decoder and `mp4box`
+- [ ] 13 Docs, e2e (real download, conversion, phone-style audio sync)
 
 ## Plan
 
