@@ -365,6 +365,9 @@ const overrides = new Map<string, Record<string, unknown>>();
 const configOverrides = new Map<string, Record<string, unknown>>();
 /// Which client id each open socket said hello as.
 const clients = new WeakMap<object, string>();
+/// The open sockets of each client id, so a status patch posted mid-test
+/// reaches a page that is already up.
+const socketsOf = new Map<string, Set<{ send(data: string): unknown }>>();
 
 // The patch protocol, per socket (the gate runs fully parallel against one
 // mock, so a shared library would leak between cases): list/get/save/
@@ -440,6 +443,30 @@ const activePatch = new WeakMap<object, string | null>();
 /// then, so the rest of the app sees the single status it always has.
 const statusBeats = new WeakMap<object, ReturnType<typeof setInterval>>();
 let mintedPatches = 0;
+
+/// A mono 8 kHz, 8-bit PCM WAV of silence (128 is zero in unsigned 8-bit).
+function silentWav(seconds: number): Uint8Array {
+  const rate = 8000;
+  const samples = rate * seconds;
+  const bytes = new Uint8Array(44 + samples);
+  const view = new DataView(bytes.buffer);
+  const tag = (at: number, text: string) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  tag(0, "RIFF");
+  view.setUint32(4, 36 + samples, true);
+  tag(8, "WAVE");
+  tag(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true); // bytes per second
+  view.setUint16(32, 1, true); // block align
+  view.setUint16(34, 8, true); // bits per sample
+  tag(36, "data");
+  view.setUint32(40, samples, true);
+  bytes.fill(128, 44);
+  return bytes;
+}
 
 type MockSocket = { send(data: string): unknown };
 /// Put a patch on air (or take it off with null), as `patch_activate` does.
@@ -818,6 +845,9 @@ const server = Bun.serve({
       const client = url.searchParams.get("client") ?? "";
       return req.json().then((patch) => {
         overrides.set(client, { ...(overrides.get(client) ?? {}), ...(patch as object) });
+        for (const ws of socketsOf.get(client) ?? []) {
+          ws.send(JSON.stringify({ type: "status", status: { ...status, ...overrides.get(client) } }));
+        }
         return Response.json({ ok: true });
       });
     }
@@ -849,6 +879,11 @@ const server = Bun.serve({
         publicOverrides.set(client, { ...(publicOverrides.get(client) ?? {}), ...(patch as object) });
         return Response.json({ ok: true });
       });
+    }
+    // Bad Apple!!'s soundtrack, for the secret page's player: a few seconds of
+    // silence stand in for the song the real Gate downloads.
+    if (url.pathname === "/media/file/bad-apple-audio") {
+      return new Response(silentWav(5), { headers: { "content-type": "audio/wav" } });
     }
     if (url.pathname === "/qr.svg") {
       return new Response(
@@ -931,7 +966,10 @@ const server = Bun.serve({
         case "get_state": {
           // `hello` is the first thing a client sends and it carries the id a
           // test can address, so this is where an override lands.
-          if (msg.client_id) clients.set(ws, msg.client_id);
+          if (msg.client_id) {
+            clients.set(ws, msg.client_id);
+            socketsOf.set(msg.client_id, (socketsOf.get(msg.client_id) ?? new Set()).add(ws));
+          }
           const patch = overrides.get(clients.get(ws) ?? "") ?? {};
           const configPatch = configOverrides.get(clients.get(ws) ?? "") ?? {};
           ws.send(JSON.stringify({ type: "state", config: { ...config, ...configPatch }, status: { ...status, ...patch } }));
@@ -1109,6 +1147,7 @@ const server = Bun.serve({
       timers.delete(ws);
       clearInterval(statusBeats.get(ws));
       statusBeats.delete(ws);
+      socketsOf.get(clients.get(ws) ?? "")?.delete(ws);
     },
   },
 });

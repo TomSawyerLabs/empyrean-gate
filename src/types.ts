@@ -546,9 +546,15 @@ export interface BadAppleConfig {
   offset_ms: number;
   /** "wrap": pushed outward around the hole; "flat": the plain picture. */
   mapping: "wrap" | "flat";
+  /** What a deck playing it shows: a mask over the show, or the video. */
+  deck_look: "mask" | "video";
   /** Hue in turns; negative is white. */
   hue: number;
   invert: boolean;
+  /** Where the Gate fetches the video at runtime. */
+  source_url: string;
+  /** Fetch it when nothing is stored, and keep trying. Removing turns it off. */
+  auto_download: boolean;
 }
 
 export interface AppConfig {
@@ -1139,8 +1145,19 @@ export interface BadAppleStatus {
     frames: number;
     position_secs: number;
     deck: number | null;
+    /** The deck (or the phone) is paused and the picture held. */
     paused: boolean;
+    /** Following the phone that started it, which plays the audio. */
+    listener: boolean;
+    /** The deck plays another version: the video loops on its beats. */
+    other_version: boolean;
   } | null;
+  /** The stored source can be played as audio. */
+  audio: boolean;
+  /** A download, upload or conversion under way. */
+  job: { stage: "downloading" | "receiving" | "converting"; fraction: number } | null;
+  /** Why the last one failed, until the next one starts. */
+  job_error: string | null;
 }
 
 export interface GameModeStatus {

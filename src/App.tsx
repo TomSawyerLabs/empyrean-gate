@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Control from "./Control";
 import Doom from "./Doom";
+import BadApple from "./BadApple";
 import Games from "./Games";
 import { EFFECTS } from "./effects";
 import Live from "./Live";
@@ -19,6 +20,7 @@ import { AgentsChip } from "./Agents";
 import { NowPlayingChip } from "./NowPlaying";
 import { generateDeviceName } from "./deviceNames";
 import { IDLE_MS, scan, snooze, startSentry, type IdleWindow } from "./windowSentry";
+import type { GameKind } from "./types";
 
 // The patch editor pulls in React Flow; lazy so phones on the play surfaces
 // never pay for it.
@@ -37,9 +39,12 @@ const TABS = [
 ] as const;
 
 // Pages with a hash but no nav entry: the easter eggs. /#doom (plans/doom.md)
-// is reached by the URL or by typing "doom" on any keyboard — see the secret
-// code in the global key handler.
-const HIDDEN_TABS = [{ id: "doom", label: "DOOM" }] as const;
+// and /#badapple (plans/bad-apple.md) are reached by the URL or by typing
+// "doom" / "badapple" on any keyboard — see SECRET_CODES.
+const HIDDEN_TABS = [
+  { id: "doom", label: "DOOM" },
+  { id: "badapple", label: "Bad Apple!!" },
+] as const;
 
 const NAV_TABS: ReadonlyArray<{ id: TabId; label: string }> = TABS;
 const ALL_TABS: ReadonlyArray<{ id: TabId; label: string }> = [...TABS, ...HIDDEN_TABS];
@@ -49,10 +54,20 @@ type TabId = (typeof TABS)[number]["id"] | (typeof HIDDEN_TABS)[number]["id"];
 /// What a guest connection (joined without the admin token) gets to see. The
 /// backend refuses show-control messages from guests anyway; this keeps the UI
 /// honest about it instead of offering controls that error.
-const GUEST_TAB_IDS: ReadonlyArray<TabId> = ["live", "games", "doom"];
+const GUEST_TAB_IDS: ReadonlyArray<TabId> = ["live", "games", "doom", "badapple"];
 
 /// Keystrokes within this gap chain into a typed code.
 const SECRET_CODE_GAP_MS = 1500;
+/// Typed anywhere, these open their hidden page. The Gate machine's own
+/// window has no URL bar, so this is how it gets there.
+const SECRET_CODES: ReadonlyArray<string> = ["doom", "badapple"];
+const SECRET_CODE_LENGTH = Math.max(...SECRET_CODES.map((code) => code.length));
+
+/// Where a running game's ▶ Play goes: DOOM and Bad Apple!! have their own
+/// pages; every other game plays on the Games tab.
+function playPage(game: GameKind | null): TabId {
+  return game === "doom" ? "doom" : game === "bad_apple" ? "badapple" : "games";
+}
 
 function tabFromHash(): TabId {
   // A tab may carry a sub-route after a slash (#settings/rig, #control/layers);
@@ -1109,15 +1124,15 @@ export default function App() {
       ) {
         return;
       }
-      // The secret code (plans/doom.md): type "doom" anywhere. The Gate
-      // machine's own window has no URL bar, so this is how it gets to /#doom.
+      // The secret codes: type "doom" or "badapple" anywhere.
       if (e.key.length === 1 && !e.repeat) {
         const now = performance.now();
         const chain = now - typed.current.at < SECRET_CODE_GAP_MS ? typed.current.text : "";
-        typed.current = { text: (chain + e.key.toLowerCase()).slice(-4), at: now };
-        if (typed.current.text === "doom") {
+        typed.current = { text: (chain + e.key.toLowerCase()).slice(-SECRET_CODE_LENGTH), at: now };
+        const code = SECRET_CODES.find((c) => typed.current.text.endsWith(c));
+        if (code) {
           typed.current = { text: "", at: 0 };
-          location.hash = "doom";
+          location.hash = code;
           return;
         }
       }
@@ -1277,12 +1292,12 @@ export default function App() {
           <span className="game-dot" />
           <strong>GAME MODE</strong>
           <span className="testmode-summary">{status.game.summary}</span>
-          {/* DOOM's play surface is its own page, not the Games tab. */}
-          {tab !== (status.game.active === "doom" ? "doom" : "games") && (
+          {/* DOOM's and Bad Apple's play surfaces are their own pages. */}
+          {tab !== playPage(status.game.active) && (
             <button
               className="game-banner-play"
               onClick={() => {
-                location.hash = status.game.active === "doom" ? "doom" : "games";
+                location.hash = playPage(status.game.active);
               }}
             >
               ▶ Play
@@ -1415,6 +1430,7 @@ export default function App() {
         {visibleTab === "control" && <Control />}
         {visibleTab === "games" && <Games />}
         {visibleTab === "doom" && <Doom />}
+        {visibleTab === "badapple" && <BadApple />}
         {visibleTab === "diagnose" && <Diagnose />}
         {visibleTab === "settings" && <Settings />}
       </main>

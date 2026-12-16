@@ -189,6 +189,9 @@ test("Bad Apple's card says what the decks are doing, starts it, and sets how it
         deck: 2,
         dismissed: true,
         playing: null,
+        audio: true,
+        job: null,
+        job_error: null,
       },
     },
   });
@@ -223,6 +226,137 @@ test("Bad Apple can't start with nothing imported", async ({ page }) => {
   await page.goto("/#games");
   await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
   const card = page.locator(".games-card-bad-apple");
-  await expect(card).toContainText("No video imported");
+  await expect(card).toContainText("No video yet");
   await expect(card.getByRole("button", { name: "Start" })).toBeDisabled();
+});
+
+test("Bad Apple shows how far the Gate is with fetching it, and can stop", async ({ page }) => {
+  const clientId = `bad-apple-job-${Date.now()}`;
+  const sent: string[] = [];
+  await page.addInitScript((id) => localStorage.setItem("empyrean-client-id", id), clientId);
+  await page.route("**/bad-apple/cancel", (route) => {
+    sent.push("cancel");
+    return route.fulfill({ status: 204 });
+  });
+  await page.request.post(`/mock/status?client=${clientId}`, {
+    data: {
+      bad_apple: {
+        video: null,
+        error: null,
+        deck: null,
+        dismissed: false,
+        playing: null,
+        audio: false,
+        job: { stage: "converting", fraction: 0.4 },
+        job_error: null,
+      },
+    },
+  });
+  await page.goto("/#games");
+  await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
+  const card = page.locator(".games-card-bad-apple");
+  await expect(card.getByRole("progressbar")).toContainText("Converting · 40%");
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => sent.includes("cancel")).toBe(true);
+});
+
+// The secret page: anyone may start it, and their phone plays the song.
+
+test("typing the secret code anywhere lands on the Bad Apple page", async ({ page }) => {
+  await page.goto("/#live");
+  await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
+  await page.keyboard.type("badapple");
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#badapple");
+  await expect(page.getByRole("heading", { name: "Bad Apple!!" })).toBeVisible();
+  // Nothing on this Gate yet: nothing to play.
+  await expect(page.getByText("Bad Apple!! isn't on this Gate yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "▶ Play" })).toBeDisabled();
+});
+
+test("Play on the secret page starts Bad Apple and the phone's audio drives it", async ({ page }) => {
+  const clientId = `bad-apple-secret-${Date.now()}`;
+  const sent: string[] = [];
+  await page.addInitScript((id) => localStorage.setItem("empyrean-client-id", id), clientId);
+  page.on("websocket", (socket) => socket.on("framesent", (frame) => {
+    if (typeof frame.payload === "string") sent.push(frame.payload);
+  }));
+  await page.request.post(`/mock/status?client=${clientId}`, {
+    data: {
+      bad_apple: {
+        video: { title: "Bad Apple!! PV", frames: 6572, fps: 30, duration_secs: 219.07, bytes: 14_200_000 },
+        error: null,
+        deck: null,
+        dismissed: false,
+        playing: null,
+        audio: true,
+        job: null,
+        job_error: null,
+      },
+    },
+  });
+  await page.goto("/#badapple");
+  await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
+  await expect(page.getByText("Your phone plays the song; the array follows it.")).toBeVisible();
+  await page.getByRole("button", { name: "▶ Play" }).click();
+
+  const start = () => sent.find((m) => m.includes('"set_game_mode"') && m.includes('"bad_apple"'));
+  await expect.poll(start).toBeTruthy();
+  expect(JSON.parse(start()!)).toMatchObject({ claim: true });
+  await expect.poll(() => sent.filter((m) => m.includes('"bad_apple_clock"')).length).toBeGreaterThan(1);
+  const report = JSON.parse(sent.filter((m) => m.includes('"bad_apple_clock"')).at(-1)!);
+  expect(report.playing).toBe(true);
+  expect(report.position_ms).toBeGreaterThanOrEqual(0);
+
+  // The Gate says it's on: the array shows, and the song keeps going.
+  const game = (active: string | null) => ({
+    active,
+    summary: active ? "Bad Apple!! · 0:01 of 3:39" : "",
+    species: 5,
+    effects_overlay: false,
+    from_floor: false,
+    blocked_by_show: null,
+  });
+  await page.request.post(`/mock/status?client=${clientId}`, { data: { game: game("bad_apple") } });
+  await expect(page.locator(".bad-apple-page canvas")).toBeVisible();
+  await expect(page.getByRole("button", { name: "■ Stop" })).toBeVisible();
+
+  // Stop gives the array back.
+  await page.getByRole("button", { name: "■ Stop" }).click();
+  await expect.poll(() => sent.some((m) => m.includes('"set_game_mode"') && m.includes('"game":null'))).toBe(true);
+});
+
+test("the secret page goes quiet when the run it started ends", async ({ page }) => {
+  const clientId = `bad-apple-end-${Date.now()}`;
+  await page.addInitScript((id) => localStorage.setItem("empyrean-client-id", id), clientId);
+  const game = (active: string | null) => ({
+    active,
+    summary: "",
+    species: 5,
+    effects_overlay: false,
+    from_floor: false,
+    blocked_by_show: null,
+  });
+  await page.request.post(`/mock/status?client=${clientId}`, {
+    data: {
+      bad_apple: {
+        video: { title: "Bad Apple!! PV", frames: 6572, fps: 30, duration_secs: 219.07, bytes: 14_200_000 },
+        error: null,
+        deck: null,
+        dismissed: false,
+        playing: null,
+        audio: true,
+        job: null,
+        job_error: null,
+      },
+    },
+  });
+  await page.goto("/#badapple");
+  await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
+  await page.getByRole("button", { name: "▶ Play" }).click();
+  await expect(page.getByRole("button", { name: "■ Stop" })).toBeVisible();
+  await page.request.post(`/mock/status?client=${clientId}`, { data: { game: game("bad_apple") } });
+  await expect(page.locator(".bad-apple-page canvas")).toBeVisible();
+  // The operator stopped it (or the video ended).
+  await page.request.post(`/mock/status?client=${clientId}`, { data: { game: game(null) } });
+  await expect(page.getByRole("button", { name: "▶ Play" })).toBeEnabled();
 });

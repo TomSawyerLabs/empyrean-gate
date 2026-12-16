@@ -446,6 +446,11 @@ export class GateClient {
   gameRelease() {
     this.send({ type: "game_release" });
   }
+  /** The phone that started Bad Apple!!: where the audio it plays is, less
+   *  its output latency. The array follows it. */
+  badAppleClock(positionMs: number, playing: boolean) {
+    this.send({ type: "bad_apple_clock", position_ms: positionMs, playing });
+  }
   /** Live game parameters (species count, effects overlay). Gate machine
    *  only — except `mirror`, which is the DOOM player's own view. */
   setGameConfig(cfg: { species?: number; effects_overlay?: boolean; mirror?: boolean }) {

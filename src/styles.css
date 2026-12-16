@@ -7686,3 +7686,36 @@ button.hue-swatch-button[aria-expanded="true"] {
   outline: 2px solid var(--accent2);
   outline-offset: 2px;
 }
+
+/* Bad Apple!!'s secret page (plans/bad-apple.md): DOOM's frame, monochrome. */
+.bad-apple-title {
+  margin: 4px 0 0;
+  font-size: 40px;
+  letter-spacing: 0.08em;
+  color: #f4f4f8;
+  text-shadow: 0 0 18px #ffffff55;
+}
+
+.bad-apple-tagline {
+  margin: 0;
+  font-size: 16px;
+  color: #d8d8e0;
+}
+
+.bad-apple-start {
+  min-height: 60px;
+  width: 100%;
+  max-width: 360px;
+  font-size: 20px;
+  letter-spacing: 0.08em;
+}
+
+.bad-apple-start.primary {
+  background: #f4f4f8;
+  border-color: #f4f4f8;
+  color: #111;
+}
+
+.bad-apple-start[data-disabled] {
+  opacity: 0.45;
+}
