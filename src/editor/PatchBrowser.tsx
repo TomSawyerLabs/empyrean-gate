@@ -22,7 +22,7 @@ const TOPICS: { label: string; kinds: string[] }[] = [
   { label: "DJ", kinds: ["dj_link"] },
   { label: "Touch", kinds: ["tap", "touch", "touch_dabs", "touch_mask", "touch_glow", "event_effect", "effects_in"] },
   { label: "Phone motion", kinds: ["imu"] },
-  { label: "Video and images", kinds: ["video_in", "image_in", "clip", "texture_sample"] },
+  { label: "Video and images", kinds: ["video_in", "image_in", "clip", "bad_apple", "texture_sample"] },
   { label: "Trails and blur", kinds: ["render_texture", "texture_blur", "texture_trails"] },
   {
     label: "Noise and chance",
