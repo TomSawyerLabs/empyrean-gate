@@ -1095,6 +1095,44 @@ impl Default for GameModeStatus {
     }
 }
 
+/// Bad Apple!! (plans/bad-apple.md), whether or not it is showing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BadAppleStatus {
+    /// The imported video, if there is one.
+    pub video: Option<BadAppleVideo>,
+    /// Why the imported video could not be loaded (a damaged file).
+    pub error: Option<String>,
+    /// A deck playing (or briefly paused on) a track titled Bad Apple,
+    /// whether or not the video follows it.
+    pub deck: Option<u8>,
+    /// The operator stopped the deck's takeover; it stays off until no deck
+    /// is on the track.
+    pub dismissed: bool,
+    /// What the array shows, while it shows Bad Apple.
+    pub playing: Option<BadApplePlaying>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BadAppleVideo {
+    pub title: String,
+    pub frames: u32,
+    pub fps: f32,
+    pub duration_secs: f32,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BadApplePlaying {
+    /// 1-based; 0 before the start or past the end of the video.
+    pub frame: u32,
+    pub frames: u32,
+    pub position_secs: f32,
+    /// The deck it follows; `None` for the operator's own start.
+    pub deck: Option<u8>,
+    /// The deck is paused and the picture held.
+    pub paused: bool,
+}
+
 /// Another sACN source heard on the wire, and what it means for our output.
 /// Produced continuously by `sacnwatch`, unlike `DiscoveryResult::other_sources`
 /// which is a one-shot from the Test tab's scan.
@@ -1339,6 +1377,9 @@ pub struct RuntimeStatus {
     pub performance_recording_secs: f32,
     pub test: TestModeStatus,
     pub game: GameModeStatus,
+    /// Bad Apple!!: the imported video, a deck playing the track, and what is
+    /// showing (plans/bad-apple.md).
+    pub bad_apple: BadAppleStatus,
     /// The public floor listener and who is on it (see `public.rs`).
     pub public: PublicStatus,
     /// True while a controller scan is in flight, so the Scan button can say so.

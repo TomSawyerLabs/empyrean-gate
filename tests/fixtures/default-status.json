@@ -131,6 +131,13 @@
     "doom": null,
     "ended": null
   },
+  "bad_apple": {
+    "video": null,
+    "error": null,
+    "deck": null,
+    "dismissed": false,
+    "playing": null
+  },
   "public": {
     "enabled": false,
     "listening": false,

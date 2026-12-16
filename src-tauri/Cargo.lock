@@ -1376,6 +1376,7 @@ dependencies = [
  "local-ip-address",
  "log",
  "midir",
+ "miniz_oxide",
  "naga",
  "network-interface",
  "notify",

@@ -37,7 +37,9 @@ export interface ThumbData {
 /** Kinds whose icon says it all: no picture, no trace (a lone Output, a
  * note, a constant). Everything else has one; `thumbs.test.ts` holds
  * `thumbs.gen.ts` to it. */
-export const ICON_ONLY: ReadonlySet<string> = new Set(["output", "note", "debug", "code", "subpatch", "patch_in", "patch_out", "slider", "globals"]);
+// Bad Apple!! has no picture to render: the footage is imported on a gate,
+// never shipped (plans/bad-apple.md).
+export const ICON_ONLY: ReadonlySet<string> = new Set(["output", "note", "debug", "code", "subpatch", "patch_in", "patch_out", "slider", "globals", "bad_apple"]);
 
 let loading: Promise<ThumbData | null> | null = null;
 let loaded: ThumbData | null = null;

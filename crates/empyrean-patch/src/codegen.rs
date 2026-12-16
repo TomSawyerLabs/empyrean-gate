@@ -283,7 +283,7 @@ fn preview_style(node: &NodeInst) -> Option<PreviewStyle> {
         "output" => return Some(PreviewStyle::Final),
         "touch_dabs" => return Some(PreviewStyle::Points),
         "effects_in" | "event_effect" => return Some(PreviewStyle::Effects),
-        "video_in" | "image_in" | "clip" => return Some(PreviewStyle::Texture),
+        "video_in" | "image_in" | "clip" | "bad_apple" => return Some(PreviewStyle::Texture),
         _ => {}
     }
     if grid_regions(node) > 0 {
@@ -378,6 +378,16 @@ pub fn uses_video(doc: &PatchDoc) -> bool {
     doc.nodes.iter().any(|n| {
         n.kind == "video_in" || n.code.as_ref().is_some_and(|c| c.body.contains("video_at"))
     })
+}
+
+/// The media cells the host fills with the Bad Apple!! frame each time it
+/// changes (`bad_apple` nodes), so a host knows whether to decode frames.
+pub fn bad_apple_cells(prog: &Program) -> Vec<u32> {
+    prog.images
+        .iter()
+        .filter(|(n, _)| prog.doc.nodes[*n].kind == "bad_apple")
+        .map(|&(_, slot)| slot)
+        .collect()
 }
 
 /// Validate + transpile a patch. The single entry point the server (activation
@@ -718,7 +728,8 @@ impl Gen<'_> {
             .map(|(_, s)| *s)
             .unwrap_or(0);
         match self.doc.nodes[from].kind.as_str() {
-            "image_in" => format!("image_at({slot}u, uv)"),
+            // The host writes the current frame into the node's cell.
+            "image_in" | "bad_apple" => format!("image_at({slot}u, uv)"),
             "clip" => {
                 let grid = [4u32, 8, 2][self.select(from, "grid").min(2) as usize];
                 format!(
@@ -1696,6 +1707,8 @@ impl Gen<'_> {
             // A Clip is a Still image whose sheet holds frames; sampled by
             // Texture sample through `clip_at`.
             "clip" => return Ok(String::new()),
+            // A cell the host refreshes with the Bad Apple frame.
+            "bad_apple" => return Ok(String::new()),
             // Rendered in grid passes (`grid_fns`); read through `grid_at`.
             "render_texture" | "texture_blur" | "texture_trails" => return Ok(String::new()),
             "coordinate" => {
@@ -2547,6 +2560,35 @@ mod tests {
                 LiveTap { id: "d_beat".into(), label: "Debug".into(), shape: Shape::Event },
             ]
         );
+    }
+
+    /// A Bad Apple!! node owns a media cell like a Still image (the host
+    /// writes the frame into it), samples it the same way, and carries no
+    /// picture of its own.
+    #[test]
+    fn bad_apple_owns_a_cell_the_host_fills() {
+        let mut img = node("img", "image_in");
+        img.media = Some("data:image/png;base64,AAAA".into());
+        let d = PatchDoc {
+            nodes: vec![
+                img,
+                node("ba", "bad_apple"),
+                node("ts", "texture_sample"),
+                node("o", "output"),
+            ],
+            edges: vec![edge("ba", "tex", "ts", "tex"), edge("ts", "out", "o", "in")],
+            ..Default::default()
+        };
+        let prog = compile(&d).expect("compiles");
+        validates(&prog.wgsl);
+        validates(&prog.preview_wgsl);
+        assert_eq!(prog.images, vec![(0, 1), (1, 2)]);
+        assert_eq!(bad_apple_cells(&prog), vec![2]);
+        assert!(prog.wgsl.contains("image_at(2u, uv)"), "{}", prog.wgsl);
+
+        let mut carrying = d.clone();
+        carrying.nodes[1].media = Some("data:image/png;base64,AAAA".into());
+        assert!(compile(&carrying).is_err(), "a Bad Apple node carries no picture");
     }
 
     /// The round-4 field nodes, chained, make one shader naga accepts, and

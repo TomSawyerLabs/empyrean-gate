@@ -3,6 +3,8 @@
 //!
 //! Also hosts:
 //! - `/qr.svg?data=...` — QR rendering for the connect dialog.
+//! - `POST /bad-apple/video`, `POST /bad-apple/remove` (loopback only) — the
+//!   Bad Apple frame pack the Games tab builds from a video (plans/bad-apple.md).
 //! - `POST /handover` (loopback only) — lets a freshly-started backend take over:
 //!   this instance stops its sACN output, hands back config + layer phases, and
 //!   exits shortly after, so the successor can continue with visual continuity.
@@ -96,6 +98,13 @@ async fn serve(state: Arc<SharedState>, remote: RemoteChains) {
         .route("/qr.svg", get(qr_svg))
         .route("/handover/state", get(handover_state))
         .route("/handover", post(handover))
+        .route(
+            "/bad-apple/video",
+            post(bad_apple_import).layer(axum::extract::DefaultBodyLimit::max(
+                crate::badapple::MAX_PACK_BYTES,
+            )),
+        )
+        .route("/bad-apple/remove", post(bad_apple_remove))
         .route("/media/resolve", post(resolve_media))
         .route("/media/stream/{id}", get(stream_media))
         .route("/brc/event", post(brc_events))
@@ -438,6 +447,54 @@ async fn recent_diagnostics(
             format!("could not read diagnostics: {error}"),
         )
             .into_response(),
+    }
+}
+
+/// The Games tab's Bad Apple import (plans/bad-apple.md): a frame pack the
+/// browser built. Loopback only, like starting a game: what the array shows
+/// is the Gate machine's call. Validated in full before it replaces anything.
+async fn bad_apple_import(
+    State(ctx): State<Ctx>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    body: axum::body::Bytes,
+) -> Response {
+    if !addr.ip().is_loopback() {
+        return (StatusCode::FORBIDDEN, "Bad Apple is imported on the Gate machine.").into_response();
+    }
+    let stored =
+        tokio::task::spawn_blocking(move || crate::badapple::store(&crate::badapple::data_dir(), &body))
+            .await;
+    match stored {
+        Ok(Ok(pack)) => {
+            let video = {
+                let mut library = ctx.state.bad_apple.lock();
+                library.pack = Some(Arc::new(pack));
+                library.error = None;
+                library.video()
+            };
+            ctx.state.broadcast_state();
+            axum::Json(video).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("import task failed: {e}")).into_response(),
+    }
+}
+
+async fn bad_apple_remove(State(ctx): State<Ctx>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Response {
+    if !addr.ip().is_loopback() {
+        return (StatusCode::FORBIDDEN, "Bad Apple is managed on the Gate machine.").into_response();
+    }
+    match crate::badapple::remove(&crate::badapple::data_dir()) {
+        Ok(()) => {
+            {
+                let mut library = ctx.state.bad_apple.lock();
+                library.pack = None;
+                library.error = None;
+            }
+            ctx.state.broadcast_state();
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     }
 }
 

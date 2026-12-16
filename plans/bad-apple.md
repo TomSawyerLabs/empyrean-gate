@@ -1,0 +1,90 @@
+# Bad Apple!! on the Gate — "yes, it runs Bad Apple"
+
+## Goal
+
+The "it runs Bad Apple" meme on the 64-spoke array: the Bad Apple!! shadow-art
+PV (2009, Anira; Touhou / Alstroemeria Records), black and white, across the
+whole array.
+
+- **Takeover mode**: a `GameKind` like DOOM: crossfades over the show, effects
+  suppressed, banner, admin Stop.
+- **Patch node**: a texture source mixable in any patch.
+- **Timing**: when a CDJ plays a track titled "Bad Apple", the video follows
+  that deck's DJ LINK playhead; an operator can also start it by hand
+  (free-running at the video's own rate).
+
+Cameron (2026-12-14): "We need a 'bad apple' visualization"; chose import (not
+embed), both forms, DJ LINK + manual.
+
+## Environment / context
+
+- Repo `~/git/Personal Projects/Empyrean`, branch `master`, started at
+  `838b4e2`. Origin `TomSawyerLabs/empyrean-gate` (**public**).
+- Game mode: `src-tauri/src/game/mod.rs` (GameKind / GameSim enum dispatch),
+  engine loop `engine/mod.rs` ≈3490–3660, raster path built for DOOM
+  (`GameSim::raster()`, GAME buffer, `raster_color` in `gate.wgsl`).
+- DJ LINK: `rhythm::deck_playhead(device, track)`, `state.pioneer_tracks`
+  (title per deck), `pioneer_devices` snapshot in the frame loop.
+- Patch media cells: `abi::IMAGE_SIZE` 256², cell 0 live video, 1..=4 Still
+  image / Clip (`validate::owns_media_cell`), `Engine::set_patch_images`.
+- Checks: `bun run typecheck`, `bun run test:unit`, `cargo check --all-targets`
+  and `cargo test --lib` in `src-tauri/` (and the patch crate's tests).
+
+## Decisions already made (don't re-ask)
+
+1. **The footage is imported on the Gate machine, never committed.** The PV
+   isn't freely licensed and the repo is public.
+2. **Both a takeover mode and a patch node.**
+3. **DJ LINK sync plus manual start.**
+4. **The browser decodes, the Gate stores** (agent's call, matching Video
+   intake): WebCodecs `VideoDecoder` + the `mp4box` demuxer decode every frame
+   exactly and faster than real time; `<video>` seeking is too slow (each seek
+   decodes from the keyframe) and playback capture drops frames. MP4 only (the
+   media resolver already prefers MP4); anything else is refused, loudly.
+5. **Frame pack**: 256×192 (4:3, fills a patch media cell's width), grey
+   quantized to 16 levels, each frame raw-deflated on its own
+   (`CompressionStream('deflate-raw')`) so any frame decodes alone (DJ
+   scrubbing). Stored at `<config dir>/EmpyreanGate/bad-apple/frames.pack`,
+   uploaded over a loopback-only HTTP POST (game control is the Gate
+   machine's already).
+6. **Mapping**: the hole would swallow the middle of the picture, where the
+   silhouettes are, so the takeover pushes the picture outward around the
+   hole ("wrap") by default; "flat" (planar, centred) is the alternative.
+   Taps turn the picture ("face me"), as DOOM's do.
+
+## Plan
+
+1. Pack format + loader + player clock (`src-tauri/src/badapple.rs`), tests.
+2. `GameKind::BadApple` raster sim; shader styles for wrap/flat.
+3. DJ LINK follow: title match, deck choice, offset, hold-on-pause.
+4. Loopback upload route; status fields.
+5. Patch node `bad_apple` (owns a media cell; engine uploads the frame).
+6. UI: Games tab card (import, play/stop, follow toggle, offset, mapping).
+7. README + this plan.
+
+## Findings / gotchas
+
+- The GAME buffer is sized for DOOM's 320×200; Bad Apple's 256×192 fits
+  (const-asserted in `badapple.rs`).
+- Patch media cells belong to each engine (program, Ready/audition,
+  handoff, thumbnails). The frame is written to the program engine and to an
+  auditioned candidate on Ready; the handoff bus and thumbnail bus show the
+  node transparent (it has no picture in the patch file to copy).
+- Stop while a deck drives the takeover sets `bad_apple_dismissed`; it clears
+  when no deck is on the track, so the next play brings it back.
+- `cargo run --bin engine-smoke -- --patch` checks both raster styles on the
+  GPU: the picture's middle lights ~6k LEDs wrapped and none flat.
+
+## Progress
+
+- [x] 1 pack + clock
+- [x] 2 takeover
+- [x] 3 DJ LINK
+- [x] 4 upload + status
+- [x] 5 patch node
+- [ ] 6 UI
+- [ ] 7 docs
+
+## Things not to do
+
+- Don't commit the footage or any frames derived from it.

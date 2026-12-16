@@ -60,6 +60,10 @@ pub enum GameKind {
     /// controller and the HUD (plans/doom.md). Reached by a secret code, not
     /// the Games tab, and not a playlist cue.
     Doom,
+    /// Bad Apple!!, the shadow-art video, from the pack imported on the Gate
+    /// machine (plans/bad-apple.md). Not a game: a takeover that follows a
+    /// CDJ playing the track, or that the operator starts. Not a playlist cue.
+    BadApple,
 }
 
 impl GameKind {
@@ -78,6 +82,7 @@ impl GameKind {
             GameKind::Trails => "Trails",
             GameKind::Rally => "Rally",
             GameKind::Doom => "DOOM",
+            GameKind::BadApple => "Bad Apple!!",
         }
     }
 
@@ -110,13 +115,16 @@ impl GameKind {
             GameKind::Rally => 4,
             // DOOM's knob is its skill; the floor never starts it anyway.
             GameKind::Doom => 3,
+            // No knob.
+            GameKind::BadApple => 3,
         }
     }
 
     /// The games the Games tab offers and a playlist can cue. DOOM is an
     /// easter egg: it starts from its secret page, over a show if need be.
+    /// Bad Apple has its own card, and starts over a show as DOOM does.
     pub fn is_listed(self) -> bool {
-        !matches!(self, GameKind::Doom)
+        !matches!(self, GameKind::Doom | GameKind::BadApple)
     }
 }
 
@@ -137,6 +145,7 @@ pub enum GameSim {
     Trails(trails::TrailsSim),
     Rally(rally::RallySim),
     Doom(crate::doom::DoomSim),
+    BadApple(crate::badapple::BadAppleSim),
 }
 
 impl GameSim {
@@ -171,15 +180,29 @@ impl GameSim {
             }
             GameKind::Rally => GameSim::Rally(rally::RallySim::new(theta, radial, species, seed)),
             GameKind::Doom => GameSim::Doom(crate::doom::DoomSim::new(species)),
+            GameKind::BadApple => GameSim::BadApple(crate::badapple::BadAppleSim::new()),
         }
     }
 
     /// `Some((width, height))` for sims whose cells are a planar raster the
-    /// shader maps across the disc (DOOM), `None` for the polar grid games.
+    /// shader maps across the disc (DOOM, Bad Apple), `None` for the polar
+    /// grid games.
     pub fn raster(&self) -> Option<(usize, usize)> {
         match self {
             GameSim::Doom(_) => Some((crate::doom::WIDTH, crate::doom::HEIGHT)),
+            GameSim::BadApple(_) => Some((crate::badapple::WIDTH, crate::badapple::HEIGHT)),
             _ => None,
+        }
+    }
+
+    /// The shader's `game_style` for a raster sim: 1 DOOM, 2 DOOM mirrored,
+    /// 3 Bad Apple wrapped around the hole, 4 Bad Apple flat. 0 for grids.
+    pub fn raster_style(&self) -> u32 {
+        match self {
+            GameSim::Doom(sim) if sim.mirror() => 2,
+            GameSim::Doom(_) => 1,
+            GameSim::BadApple(sim) => sim.style(),
+            _ => 0,
         }
     }
 
@@ -198,6 +221,7 @@ impl GameSim {
             GameSim::Trails(s) => s.theta(),
             GameSim::Rally(s) => s.theta(),
             GameSim::Doom(_) => crate::doom::WIDTH,
+            GameSim::BadApple(_) => crate::badapple::WIDTH,
         }
     }
 
@@ -216,6 +240,7 @@ impl GameSim {
             GameSim::Trails(s) => s.radial(),
             GameSim::Rally(s) => s.radial(),
             GameSim::Doom(_) => crate::doom::HEIGHT,
+            GameSim::BadApple(_) => crate::badapple::HEIGHT,
         }
     }
 
@@ -237,7 +262,7 @@ impl GameSim {
             GameSim::Trails(s) => s.set_slots(species),
             GameSim::Rally(s) => s.set_slots(species),
             // Skill is fixed at launch; DOOM has no live knob.
-            GameSim::Doom(_) => {}
+            GameSim::Doom(_) | GameSim::BadApple(_) => {}
         }
     }
 
@@ -256,8 +281,9 @@ impl GameSim {
             GameSim::Spacewar(_) => Some(spacewar::TICK_SECS),
             GameSim::Trails(_) => Some(trails::TICK_SECS),
             GameSim::Rally(_) => Some(rally::TICK_SECS),
-            // Every render frame: the tick only polls the child's newest frame.
-            GameSim::Doom(_) => Some(0.0),
+            // Every render frame: the tick only polls the child's newest frame
+            // (DOOM) or follows the clock to the frame it names (Bad Apple).
+            GameSim::Doom(_) | GameSim::BadApple(_) => Some(0.0),
         }
     }
 
@@ -276,6 +302,7 @@ impl GameSim {
             GameSim::Trails(s) => s.tick(),
             GameSim::Rally(s) => s.tick(),
             GameSim::Doom(s) => s.tick(),
+            GameSim::BadApple(s) => s.tick(),
         }
     }
 
@@ -293,7 +320,7 @@ impl GameSim {
             GameSim::Spacewar(s) => s.watchdog(),
             GameSim::Trails(s) => s.watchdog(),
             GameSim::Rally(s) => s.watchdog(),
-            GameSim::Doom(_) => {}
+            GameSim::Doom(_) | GameSim::BadApple(_) => {}
         }
     }
 
@@ -317,6 +344,10 @@ impl GameSim {
             // width, so it is a fraction of a turn in WIDTH units.
             GameSim::Doom(s) => {
                 s.face(it as f32 / crate::doom::WIDTH as f32 * std::f32::consts::TAU)
+            }
+            // The same "face me", against Bad Apple's raster width.
+            GameSim::BadApple(s) => {
+                s.face(it as f32 / crate::badapple::WIDTH as f32 * std::f32::consts::TAU)
             }
         }
     }
@@ -353,6 +384,7 @@ impl GameSim {
     pub fn orientation(&self) -> (f32, bool) {
         match self {
             GameSim::Doom(sim) => (sim.turn(), sim.mirror()),
+            GameSim::BadApple(sim) => (sim.turn(), false),
             _ => (0.0, false),
         }
     }
@@ -361,6 +393,7 @@ impl GameSim {
     pub fn expired(&self) -> Option<String> {
         match self {
             GameSim::Doom(sim) => sim.expired(),
+            GameSim::BadApple(sim) => sim.expired(),
             _ => None,
         }
     }
@@ -370,7 +403,23 @@ impl GameSim {
     pub fn take_dirty(&mut self) -> bool {
         match self {
             GameSim::Doom(sim) => sim.take_dirty(),
+            GameSim::BadApple(sim) => sim.take_dirty(),
             _ => false,
+        }
+    }
+
+    /// The Bad Apple sim, for the engine to drive each frame.
+    pub fn bad_apple_mut(&mut self) -> Option<&mut crate::badapple::BadAppleSim> {
+        match self {
+            GameSim::BadApple(sim) => Some(sim),
+            _ => None,
+        }
+    }
+
+    pub fn bad_apple_status(&self) -> Option<crate::protocol::BadApplePlaying> {
+        match self {
+            GameSim::BadApple(sim) => Some(sim.status()),
+            _ => None,
         }
     }
 
@@ -405,6 +454,7 @@ impl GameSim {
             GameSim::Trails(sim) => Some(sim.detail()),
             GameSim::Rally(sim) => Some(sim.detail()),
             GameSim::Doom(sim) => Some(sim.detail()),
+            GameSim::BadApple(sim) => Some(sim.detail()),
             _ => None,
         }
     }
@@ -448,6 +498,7 @@ impl GameSim {
             GameSim::Trails(s) => s.pack_cells(),
             GameSim::Rally(s) => s.pack_cells(),
             GameSim::Doom(s) => s.pack_cells(),
+            GameSim::BadApple(s) => s.pack_cells(),
         }
     }
 }
@@ -550,6 +601,12 @@ pub struct GameControl {
     /// The most recent player input of any kind, for the floor game's idle
     /// stop. Set on start too, so a fresh game has its full idle allowance.
     pub last_input: Option<Instant>,
+    /// Bad Apple is on the array because a deck plays it (written by the
+    /// engine each frame; plans/bad-apple.md).
+    pub bad_apple_from_deck: bool,
+    /// The operator stopped that; the engine clears it once no deck is on
+    /// the track.
+    pub bad_apple_dismissed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -575,6 +632,8 @@ impl Default for GameControl {
             started: None,
             from_floor: false,
             last_input: None,
+            bad_apple_from_deck: false,
+            bad_apple_dismissed: false,
         }
     }
 }
@@ -637,6 +696,8 @@ mod tests {
             "\"strafe_left\""
         );
         assert!(!GameKind::Doom.is_listed());
+        assert_eq!(serde_json::to_string(&GameKind::BadApple).unwrap(), "\"bad_apple\"");
+        assert!(!GameKind::BadApple.is_listed());
         assert!(GameKind::Rps.is_listed());
     }
 

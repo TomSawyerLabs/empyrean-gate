@@ -165,7 +165,7 @@ impl MidiClockState {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PioneerDevice {
     pub number: u8,
     pub name: String,

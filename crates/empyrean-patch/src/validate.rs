@@ -150,7 +150,7 @@ impl fmt::Display for PatchError {
             Self::MultipleOutputNodes => write!(f, "a patch may have only one Output node"),
             Self::TooManyImages { count } => write!(
                 f,
-                "a patch may carry at most {MAX_PATCH_IMAGES} Still images ({count} here)"
+                "a patch may carry at most {MAX_PATCH_IMAGES} pictures: Still images, Clips and Bad Apple!! nodes together ({count} here)"
             ),
             Self::BadMedia { node, detail } => write!(f, "node \"{node}\": {detail}"),
             Self::Code { node, detail } => write!(f, "Code node \"{node}\": {detail}"),
@@ -179,7 +179,7 @@ pub const MAX_NOTE_BYTES: usize = 4000;
 /// Node kinds whose `media` lives in a media cell of the VIDEO buffer
 /// (`abi::MEDIA_CELLS`): Still images and Clips.
 pub fn owns_media_cell(kind: &str) -> bool {
-    matches!(kind, "image_in" | "clip")
+    matches!(kind, "image_in" | "clip" | "bad_apple")
 }
 
 /// Collects ALL problems (the editor shows every red wire at once) rather than
@@ -213,7 +213,7 @@ pub fn validate(doc: &PatchDoc) -> Result<Validated, Vec<PatchError>> {
     }
     for n in &doc.nodes {
         if let Some(media) = &n.media {
-            let detail = if !owns_media_cell(&n.kind) {
+            let detail = if !owns_media_cell(&n.kind) || n.kind == "bad_apple" {
                 Some("only Still image and Clip nodes carry an image".to_string())
             } else if media.len() > MAX_MEDIA_BYTES {
                 Some(format!("its image is too large ({} bytes; limit {MAX_MEDIA_BYTES})", media.len()))

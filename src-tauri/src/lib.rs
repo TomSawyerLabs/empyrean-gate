@@ -7,6 +7,7 @@ pub mod addressing;
 pub mod agent;
 pub mod audio;
 pub mod autostart;
+pub mod badapple;
 pub mod config;
 pub mod diagnostics;
 pub mod discovery;
@@ -244,6 +245,7 @@ pub fn start_backend(headless: bool) -> Backend {
     let remote_chains = audio::spawn(state.clone());
     rhythm::spawn(state.clone());
     engine::spawn(state.clone());
+    badapple::spawn_load(state.clone());
     power::spawn(state.clone());
     display::spawn(state.clone());
     // Read-only listener; safe to start before the takeover dance, and useful

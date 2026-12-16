@@ -493,7 +493,8 @@ fn run_patch_demo(engine: &mut Engine, options: &Options) -> Result<()> {
         "background build OK: {build_ms:.1} ms, {frames_meanwhile} frames rendered meanwhile \
          (worst {worst_ms:.2} ms)"
     );
-    game_over_patch_check(engine, &inputs)
+    game_over_patch_check(engine, &inputs)?;
+    bad_apple_mapping_check(engine, &inputs)
 }
 
 /// A game (DOOM's raster here) covers a patch on air the way it covers the
@@ -527,6 +528,45 @@ fn game_over_patch_check(engine: &mut Engine, inputs: &FrameInputs) -> Result<()
     );
     anyhow::ensure!(green > 0, "the game frame never reached the LEDs over a patch");
     println!("game over patch OK: {green} LEDs show the game frame");
+    Ok(())
+}
+
+/// Bad Apple's raster styles (plans/bad-apple.md): a white disc in the middle
+/// of the picture is swallowed by the hole when the picture is flat (style 4)
+/// and lands on the inner LEDs when it wraps around the hole (style 3).
+fn bad_apple_mapping_check(engine: &mut Engine, inputs: &FrameInputs) -> Result<()> {
+    use empyrean_gate_lib::badapple::{HEIGHT, WIDTH};
+    let (w, h) = (2.0 * 4.0 / 3.0, 2.0);
+    let middle: Vec<u32> = (0..WIDTH * HEIGHT)
+        .map(|i| {
+            let x = ((i % WIDTH) as f32 + 0.5) / WIDTH as f32 - 0.5;
+            let y = ((i / WIDTH) as f32 + 0.5) / HEIGHT as f32 - 0.5;
+            if (x * w).hypot(y * h) < 0.25 { 0xff_ffff } else { 0 }
+        })
+        .collect();
+    let mut lit = [0usize; 2];
+    for (n, style) in [(0, 3u32), (1, 4u32)] {
+        let mut inputs = inputs.clone();
+        inputs.globals.game_active = 1;
+        inputs.globals.game_mix = 1.0;
+        inputs.globals.game_theta = WIDTH as u32;
+        inputs.globals.game_rings = HEIGHT as u32;
+        inputs.globals.game_style = style;
+        inputs.game_cells = Some(middle.clone());
+        let mut last = None;
+        for frame in 0..2 {
+            last = engine
+                .render(&inputs)
+                .with_context(|| format!("bad apple style {style} frame {frame}"))?
+                .map(<[u8]>::to_vec);
+            inputs.game_cells = None;
+        }
+        let rgb = last.context("no frame read back")?;
+        lit[n] = rgb.chunks_exact(3).filter(|p| p[0] > 200).count();
+    }
+    anyhow::ensure!(lit[0] > 0, "wrapped Bad Apple: the middle of the picture lit nothing");
+    anyhow::ensure!(lit[1] == 0, "flat Bad Apple: {} LEDs lit inside the hole's shadow", lit[1]);
+    println!("bad apple mapping OK: the picture's middle lights {} LEDs wrapped, none flat", lit[0]);
     Ok(())
 }
 

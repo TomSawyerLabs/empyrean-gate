@@ -126,6 +126,12 @@ const NODE_ICONS: Record<string, Icon> = {
   video_in: [rect(2.5, 6, 13, 12, 2), poly(15.5, 10, 21.5, 7, 21.5, 17, 15.5, 14)],
   image_in: [rect(3, 4, 18, 16, 2), dot(8.5, 9, 1.8), poly(3, 17, 9, 12, 13, 15.5, 16, 13, 21, 17)],
   clip: [rect(3, 3, 18, 18, 2), line(7, 3, 7, 21), line(17, 3, 17, 21), line(3, 8, 7, 8), line(3, 12, 7, 12), line(3, 16, 7, 16), line(17, 8, 21, 8), line(17, 12, 21, 12), line(17, 16, 21, 16)],
+  // A filled apple, stem and leaf: the shadow art's own medium.
+  bad_apple: [
+    solid("M12 7.5c-2-1.6-7.6-1.6-7.9 4.2-.3 4.6 2.6 9.3 5.2 9.3 1 0 1.6-.6 2.7-.6s1.7.6 2.7.6c2.6 0 5.5-4.7 5.2-9.3C19.6 5.9 14 5.9 12 7.5Z"),
+    line(12, 7.5, 12.8, 3),
+    p("M13.2 5c1.4-2 3.9-2.2 5.2-1.6-.9 1.7-3.2 2.4-5.2 1.6Z"),
+  ],
   texture_sample: [rect(3, 3, 13, 13, 1.5), line(3, 9.5, 16, 9.5), line(9.5, 3, 9.5, 16), circle(16, 16, 3.2), line(18.3, 18.3, 21.5, 21.5)],
   // A disc's pattern caught in a square frame.
   render_texture: [rect(3, 3, 18, 18, 2), circle(12, 12, 5.5), ...spokes(12, 12, 2, 5.5, 6)],

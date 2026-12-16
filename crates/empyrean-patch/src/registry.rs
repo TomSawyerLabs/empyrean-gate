@@ -348,6 +348,7 @@ pub fn is_gpu_kind(kind: &str) -> bool {
             | "video_in"
             | "image_in"
             | "clip"
+            | "bad_apple"
             | "coordinate"
             | "feedback"
             | "field_math"
@@ -1486,6 +1487,19 @@ pub const TYPES: &[NodeType] = &[
                 "The sheet's layout (the clip picker sets it to match the media).",
             ),
         ],
+    },
+    NodeType {
+        // The host fills this node's media cell with the current frame of
+        // the Bad Apple!! video imported on the gate (plans/bad-apple.md);
+        // the patch stores nothing.
+        id: "bad_apple",
+        label: "Bad Apple!!",
+        category: Category::Input,
+        group: Group::Media,
+        description: "The Bad Apple!! shadow-art video, imported on the gate (Games tab), as a Texture for Texture sample: the 4:3 picture across the middle of the square, transparent above and below. While a CDJ plays a track titled Bad Apple it shows that deck's frame; otherwise it loops at the video's own rate. Black where no video is imported (the playground has none). Counts toward the four-picture limit with Still images and Clips.",
+        inputs: &[],
+        outputs: &[port("tex", Shape::Texture, "The current frame (RGBA).")],
+        params: &[],
     },
     // -- Scalar ops ---------------------------------------------------------
     NodeType {

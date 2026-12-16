@@ -786,6 +786,36 @@ impl Default for RenderConfig {
     }
 }
 
+/// Bad Apple!! (plans/bad-apple.md). The video itself is imported into the
+/// config dir (`badapple::data_dir`), not kept here.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BadAppleConfig {
+    /// Take over the array while a CDJ plays a track titled Bad Apple,
+    /// following that deck's playhead.
+    pub follow_dj_link: bool,
+    /// Added to the deck's playhead: positive shows a later frame. For a
+    /// version of the song whose intro differs from the video's.
+    pub offset_ms: i32,
+    pub mapping: crate::badapple::Mapping,
+    /// Hue in turns; negative = white.
+    pub hue: f32,
+    /// Light the shadows instead of the background.
+    pub invert: bool,
+}
+
+impl Default for BadAppleConfig {
+    fn default() -> Self {
+        Self {
+            follow_dj_link: true,
+            offset_ms: 0,
+            mapping: crate::badapple::Mapping::Wrap,
+            hue: -1.0,
+            invert: false,
+        }
+    }
+}
+
 /// Automated "taps": fire a burst on every beat at a point that orbits the ring —
 /// the automated version of tapping the preview in a circle on the beat, which
 /// makes fun spiral effects.
@@ -1194,6 +1224,9 @@ pub struct AppConfig {
     pub windows: WindowsConfig,
     pub video: VideoConfig,
     pub beat_taps: BeatTapConfig,
+    /// Bad Apple!! (plans/bad-apple.md): how the imported video follows the
+    /// decks and how it looks on the ring.
+    pub bad_apple: BadAppleConfig,
     /// Register the app to launch at login (per-user Run key; survives
     /// self-updates because the running exe re-registers itself at startup).
     pub autostart: bool,
@@ -1249,6 +1282,7 @@ impl Default for AppConfig {
             windows: WindowsConfig::default(),
             video: VideoConfig::default(),
             beat_taps: BeatTapConfig::default(),
+            bad_apple: BadAppleConfig::default(),
             autostart: false,
             layers: default_layer_stack(),
             saved_stacks: Vec::new(),

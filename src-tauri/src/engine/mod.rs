@@ -527,19 +527,23 @@ impl Engine {
     /// Upload a patch's decoded Still images into their media cells and return
     /// the mask of loaded cells (for `Globals::image_mask`).
     pub fn set_patch_images(&mut self, images: &[(u32, Vec<u8>)]) -> u32 {
+        images
+            .iter()
+            .fold(0, |mask, (slot, rgba)| mask | self.set_media_cell(*slot, rgba))
+    }
+
+    /// Upload one media cell (`IMAGE_SIZE`² RGBA); returns its bit for
+    /// `Globals::image_mask`, or 0 when the slot or size is wrong.
+    pub fn set_media_cell(&mut self, slot: u32, rgba: &[u8]) -> u32 {
         use empyrean_patch::abi::{IMAGE_SIZE, MEDIA_CELLS};
         let cell = IMAGE_SIZE * IMAGE_SIZE * 4;
-        let mut mask = 0u32;
-        for (slot, rgba) in images {
-            let slot = *slot as usize;
-            if slot == 0 || slot >= MEDIA_CELLS || rgba.len() != cell {
-                continue;
-            }
-            self.queue
-                .write_buffer(&self.video_buf, (slot * cell) as u64, rgba);
-            mask |= 1 << slot;
+        let slot = slot as usize;
+        if slot == 0 || slot >= MEDIA_CELLS || rgba.len() != cell {
+            return 0;
         }
-        mask
+        self.queue
+            .write_buffer(&self.video_buf, (slot * cell) as u64, rgba);
+        1 << slot
     }
 
     /// Build (synchronously) and install (or clear) the patch pipelines for
@@ -1960,6 +1964,55 @@ mod beat_time_tests {
     }
 }
 
+/// A patch's Bad Apple node cells on one engine, and the frame they hold.
+#[derive(Default)]
+struct BadAppleCells {
+    cells: Vec<u32>,
+    /// (engine id, pack, frame) last written, so an unchanged frame costs
+    /// nothing and a new engine or pack is written afresh.
+    written: Option<(u64, usize, usize)>,
+}
+
+impl BadAppleCells {
+    fn new(prog: &empyrean_patch::codegen::Program) -> Self {
+        Self {
+            cells: empyrean_patch::codegen::bad_apple_cells(prog),
+            written: None,
+        }
+    }
+
+    fn bits(&self) -> u32 {
+        self.cells.iter().fold(0, |m, &slot| m | (1 << slot))
+    }
+
+    /// Write `frame` into the cells if it is not there already; the mask
+    /// bits of the cells holding a frame (none without one: transparent).
+    fn upload(
+        &mut self,
+        engine: &mut Engine,
+        frame: Option<(&Arc<crate::badapple::Pack>, usize)>,
+        grey: &mut [u8],
+        rgba: &mut Vec<u8>,
+    ) -> u32 {
+        let Some((pack, index)) = frame.filter(|_| !self.cells.is_empty()) else {
+            return 0;
+        };
+        let key = (engine.id(), Arc::as_ptr(pack) as usize, index);
+        if self.written != Some(key) {
+            if let Err(e) = pack.frame(index, grey) {
+                log::warn!("bad apple: frame {} for a patch node: {e}", index + 1);
+                return 0;
+            }
+            crate::badapple::media_cell(grey, rgba);
+            for &slot in &self.cells {
+                engine.set_media_cell(slot, rgba);
+            }
+            self.written = Some(key);
+        }
+        self.bits()
+    }
+}
+
 /// Seconds for the scene ↔ game-world crossfade on enter/exit.
 const GAME_FADE_SECS: f32 = 2.0;
 
@@ -2217,6 +2270,13 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
     let mut audition_rt: Option<crate::patch::eval::Runtime> = None;
     let mut audition_installed = false;
     let mut audition_mask = 0u32;
+    // Bad Apple nodes (plans/bad-apple.md): the media cells the on-air patch
+    // and the auditioned candidate want the frame in, and what each engine
+    // was last given.
+    let mut patch_bad_apple = BadAppleCells::default();
+    let mut audition_bad_apple = BadAppleCells::default();
+    let mut bad_apple_grey = vec![0u8; crate::badapple::PIXELS];
+    let mut bad_apple_rgba: Vec<u8> = Vec::new();
 
     // Hardware test mode: a CPU-generated frame that replaces the rendered one
     // on its way to sACN and the preview. See `testmode.rs`. Arm/disarm is a
@@ -2252,6 +2312,8 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
     let mut game_rt: Option<GameRuntime> = None;
     let mut game_fade = 0.0f32;
     let mut game_prev_beat = 0.0f32;
+    // Bad Apple (plans/bad-apple.md): which deck the video follows.
+    let mut bad_apple_follow = crate::badapple::DjFollow::default();
 
     // Beat taps and the operator beat pulse follow the lighting-time clock, which
     // can run at half/normal/double the detector's inferred tempo. Each audio
@@ -2510,6 +2572,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                         minis_built = patch_preview.as_ref().and_then(|p| p.prebuilt.clone());
                     }
                     patch_image_mask = engine.set_patch_images(&ready.images);
+                    patch_bad_apple = BadAppleCells::new(&ready.prog);
                     patch_images = Arc::new(ready.images);
                     // `prog.doc` is the patch with sub-patches inlined: what
                     // every node index below refers to.
@@ -2630,6 +2693,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                         Ok(()) => {
                             audition_installed = true;
                             audition_mask = ready.set_patch_images(&built.images);
+                            audition_bad_apple = BadAppleCells::new(&built.prog);
                             let mut rt = crate::patch::eval::Runtime::new(built.prog);
                             rt.reseed_walks(fresh_seed());
                             audition_rt = Some(rt);
@@ -3526,7 +3590,32 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             let index = (cfg.show_scheduler.current_index as usize).min(p.entries.len() - 1);
             p.entries[index].game
         });
-        let game_desired = manual_game.or(cue_game.map(|c| c.game));
+        // Bad Apple takes over while a deck plays the track (unless the
+        // operator stopped it, or another game was started by hand). It
+        // follows that deck's playhead, so it is also the clock for a manual
+        // start and for patch nodes while the deck plays.
+        let bad_apple_pack = state.bad_apple.lock().pack.clone();
+        let bad_apple_lock =
+            bad_apple_follow.pick(&pioneer_devices, &state.pioneer_tracks.lock(), Instant::now());
+        let bad_apple_clock = match bad_apple_lock {
+            Some(lock) if cfg.bad_apple.follow_dj_link => crate::badapple::Clock::Deck(lock),
+            _ => crate::badapple::Clock::Free,
+        };
+        let bad_apple_dismissed = {
+            let mut g = state.game.lock();
+            if bad_apple_lock.is_none() {
+                g.bad_apple_dismissed = false;
+            }
+            g.bad_apple_dismissed
+        };
+        let deck_game = (cfg.bad_apple.follow_dj_link
+            && bad_apple_pack.is_some()
+            && bad_apple_lock.is_some()
+            && !bad_apple_dismissed
+            && manual_game.is_none_or(|kind| kind == crate::game::GameKind::BadApple))
+        .then_some(crate::game::GameKind::BadApple);
+        state.game.lock().bad_apple_from_deck = deck_game.is_some();
+        let game_desired = manual_game.or(deck_game).or(cue_game.map(|c| c.game));
         // The cue's species wins while it drives; each sim clamps to its own
         // valid range.
         let game_species = cue_game.map(|c| c.species).unwrap_or(manual_species);
@@ -3560,6 +3649,16 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
         let mut game_self_ended: Option<String> = None;
         let (game_theta, game_rings) = if let Some(rt) = game_rt.as_mut() {
             rt.sim.set_species(game_species);
+            if let Some(sim) = rt.sim.bad_apple_mut() {
+                sim.drive(&crate::badapple::Drive {
+                    pack: bad_apple_pack.clone(),
+                    clock: bad_apple_clock,
+                    offset_ms: f64::from(cfg.bad_apple.offset_ms),
+                    hue: cfg.bad_apple.hue,
+                    invert: cfg.bad_apple.invert,
+                    mapping: cfg.bad_apple.mapping,
+                });
+            }
             let raster = rt.sim.raster();
             if raster.is_some() {
                 // DOOM: who holds the controls (name resolved for the HUD),
@@ -3645,9 +3744,8 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             game_alpha =
                 (rt.last_tick.elapsed().as_secs_f32() / rt.interval.max(0.01)).clamp(0.0, 1.0);
             if let Some((w, h)) = raster {
-                let (turn, mirror) = rt.sim.orientation();
-                game_style = if mirror { 2 } else { 1 };
-                game_turn = turn;
+                game_style = rt.sim.raster_style();
+                game_turn = rt.sim.orientation().0;
                 if std::mem::take(&mut rt.dirty) {
                     game_cells = Some(rt.next.clone());
                 }
@@ -3946,6 +4044,36 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             false,
         );
 
+        // Bad Apple nodes show the deck's frame while one plays the track
+        // (the takeover's clock), else loop the video at its own rate.
+        let bad_apple_node_frame = bad_apple_pack.as_ref().and_then(|pack| {
+            let ms = match bad_apple_clock {
+                crate::badapple::Clock::Deck(lock) => {
+                    lock.playhead_ms + f64::from(cfg.bad_apple.offset_ms)
+                }
+                crate::badapple::Clock::Free => {
+                    (state.started.elapsed().as_secs_f64() * 1000.0)
+                        % (pack.duration_secs() * 1000.0)
+                }
+            };
+            pack.frame_at_ms(ms).map(|i| (pack, i))
+        });
+        let patch_bad_apple_mask = patch_bad_apple.upload(
+            engine,
+            bad_apple_node_frame,
+            &mut bad_apple_grey,
+            &mut bad_apple_rgba,
+        );
+        if audition_installed && let Some(ready) = ready_engine.as_mut() {
+            audition_mask = (audition_mask & !audition_bad_apple.bits())
+                | audition_bad_apple.upload(
+                    ready,
+                    bad_apple_node_frame,
+                    &mut bad_apple_grey,
+                    &mut bad_apple_rgba,
+                );
+        }
+
         let inputs = FrameInputs {
             globals: Globals {
                 spokes: cfg.geometry.spokes,
@@ -3964,7 +4092,11 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 yaw: control.yaw,
                 dab_count: dabs.len() as u32,
                 touch_count: touches.len() as u32,
-                image_mask: if patch_rt.is_some() { patch_image_mask } else { 0 },
+                image_mask: if patch_rt.is_some() {
+                    patch_image_mask | patch_bad_apple_mask
+                } else {
+                    0
+                },
                 _pad_touch: [0; 2],
                 video_width,
                 video_height,
@@ -4684,6 +4816,14 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 st.game = crate::protocol::GameModeStatus {
                     active: game_desired,
                     summary: match (game_desired, state.game.lock().started) {
+                        (Some(kind), _) if deck_game == Some(kind) => format!(
+                            "{} · {}",
+                            kind.label(),
+                            game_rt
+                                .as_ref()
+                                .and_then(|runtime| runtime.sim.detail())
+                                .unwrap_or_default()
+                        ),
                         (Some(kind), Some(started)) => format!(
                             "{} · {} · {} min",
                             kind.label(),
@@ -4712,6 +4852,19 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     blocked_by_show: cfg.running_show().map(|p| p.name.clone()),
                     doom: game_rt.as_ref().and_then(|rt| rt.sim.doom_status()),
                     ended: game_ended_recently.clone(),
+                };
+                st.bad_apple = {
+                    let library = state.bad_apple.lock();
+                    crate::protocol::BadAppleStatus {
+                        video: library.video(),
+                        error: library.error.clone(),
+                        deck: bad_apple_lock.map(|lock| lock.deck),
+                        dismissed: bad_apple_dismissed,
+                        playing: game_rt
+                            .as_ref()
+                            .filter(|rt| game_desired == Some(rt.kind))
+                            .and_then(|rt| rt.sim.bad_apple_status()),
+                    }
                 };
                 st.discovery_running = state
                     .discovery_running

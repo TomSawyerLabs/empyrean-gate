@@ -41,7 +41,8 @@ struct Globals {
     game_rings: u32,
     game_alpha: f32,   // 0..1 from the previous sim generation to the current
     game_beat: f32,    // beat envelope for the brightness pulse
-    game_style: u32,   // 0 polar grid; 1 planar raster (DOOM); 2 raster, mirrored
+    game_style: u32,   // 0 polar grid; 1 planar raster (DOOM); 2 raster, mirrored;
+                       // 3 Bad Apple wrapped around the hole; 4 Bad Apple flat
     game_turn: f32,    // raster: radians of the screen's "down" direction
     rotation: f32,
     // Master hue pull ("warm colors now"): target hue in turns, strength
@@ -1503,6 +1504,24 @@ fn game_unpack(v: u32) -> vec3f {
 const RASTER_WIDTH: f32 = 2.0;
 const RASTER_LIFT: f32 = 0.43;
 const RASTER_TAPS: u32 = 8u;
+// Bad Apple (plans/bad-apple.md): the 4:3 picture's height spans the
+// diameter, so every LED is lit and only the sides are cropped. Style 3 then
+// pushes the picture outward around the hole, its centre landing on the
+// innermost LEDs, because the silhouettes live in the middle of the frame;
+// style 4 is the plain picture, the hole hiding its middle.
+const BAD_APPLE_HEIGHT: f32 = 2.0;
+
+// Style 3's warp: a point on the disc to the picture plane, the ring from the
+// hole to the rim opened up to the whole unit disc.
+fn wrap_hole(p: vec2f) -> vec2f {
+    let r = length(p);
+    if r < 1e-5 {
+        return vec2f(0.0);
+    }
+    let inner = G.inner_over_outer;
+    let ri = clamp((r - inner) / max(1.0 - inner, 1e-3), 0.0, 1.0);
+    return p / r * ri;
+}
 
 fn raster_texel(x: i32, y: i32) -> vec3f {
     if x < 0 || y < 0 || x >= i32(G.game_theta) || y >= i32(G.game_rings) {
@@ -1533,8 +1552,10 @@ fn raster_color(ctx: Ctx) -> vec3f {
     if G.game_style == 2u {
         right = -right;
     }
-    let w = RASTER_WIDTH;
-    let h = w * 0.75;
+    let bad_apple = G.game_style >= 3u;
+    let h = select(RASTER_WIDTH * 0.75, BAD_APPLE_HEIGHT, bad_apple);
+    let w = select(RASTER_WIDTH, BAD_APPLE_HEIGHT * 4.0 / 3.0, bad_apple);
+    let lift = select(RASTER_LIFT, 0.0, bad_apple);
     // Each LED stands in for one spoke's share of the circumference at its
     // radius; the strip is ~19× finer radially, so a box filter along the
     // tangent is what keeps a 320-px frame from sparkling on 64 spokes.
@@ -1543,8 +1564,11 @@ fn raster_color(ctx: Ctx) -> vec3f {
     var acc = vec3f(0.0);
     for (var k = 0u; k < RASTER_TAPS; k++) {
         let off = ((f32(k) + 0.5) / f32(RASTER_TAPS) - 0.5) * foot;
-        let p = ctx.pos + tangent * off;
-        let uv = vec2f(dot(p, right) / w + 0.5, 0.5 - (dot(p, up) - RASTER_LIFT) / h);
+        var p = ctx.pos + tangent * off;
+        if G.game_style == 3u {
+            p = wrap_hole(p);
+        }
+        let uv = vec2f(dot(p, right) / w + 0.5, 0.5 - (dot(p, up) - lift) / h);
         acc += raster_sample(uv);
     }
     return acc / f32(RASTER_TAPS);

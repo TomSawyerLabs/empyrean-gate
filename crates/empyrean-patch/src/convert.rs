@@ -31,6 +31,7 @@ pub fn convertible(kind: &str) -> bool {
                 | "video_in"
                 | "image_in"
                 | "clip"
+                | "bad_apple"
                 | "output"
                 | "resample"
                 | "render_texture"

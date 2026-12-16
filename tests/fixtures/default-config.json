@@ -143,6 +143,13 @@
     "hue": -1.0,
     "every": 1
   },
+  "bad_apple": {
+    "follow_dj_link": true,
+    "offset_ms": 0,
+    "mapping": "wrap",
+    "hue": -1.0,
+    "invert": false
+  },
   "autostart": false,
   "layers": [
     {

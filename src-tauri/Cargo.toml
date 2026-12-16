@@ -51,6 +51,9 @@ env_logger = "0.11.11"
 futures-util = { version = "0.3.34", features = ["sink"] }
 fs2 = "0.4.3"
 local-ip-address = "0.6.13"
+# Inflates the imported Bad Apple frame pack one frame at a time (badapple.rs).
+# Already in the graph (png, flate2).
+miniz_oxide = "0.8"
 network-interface = "2.0"
 log = "0.4.33"
 midir = "0.11.0"

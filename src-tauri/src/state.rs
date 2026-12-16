@@ -812,6 +812,9 @@ pub struct SharedState {
     /// Connections currently subscribed to mini previews.
     pub mini_watchers: AtomicU64,
     pub video: Mutex<VideoInput>,
+    /// The imported Bad Apple!! video (plans/bad-apple.md), loaded at start
+    /// by `badapple::spawn_load` and replaced by an import.
+    pub bad_apple: Mutex<crate::badapple::Library>,
     /// A second launch asked us to come forward (POST /focus) instead of taking
     /// the port from us; the Tauri layer polls this and focuses the window.
     pub focus_requested: AtomicBool,
@@ -948,6 +951,7 @@ impl SharedState {
             minis,
             mini_watchers: AtomicU64::new(0),
             video: Mutex::new(VideoInput::default()),
+            bad_apple: Mutex::new(crate::badapple::Library::default()),
             focus_requested: AtomicBool::new(false),
             took_over_older: AtomicBool::new(false),
             display_events: Mutex::new(Vec::new()),
@@ -1040,6 +1044,18 @@ impl SharedState {
         species: Option<u8>,
         starter: Option<crate::game::GameController>,
     ) -> Result<(), String> {
+        if game == Some(crate::game::GameKind::BadApple) && self.bad_apple.lock().pack.is_none() {
+            return Err("No Bad Apple video is imported yet: import one on the Games tab.".into());
+        }
+        if game.is_none() {
+            // Stop while a deck has Bad Apple on the array: that takeover is
+            // not `active`, so the stop dismisses it until the decks move on.
+            let mut g = self.game.lock();
+            if g.bad_apple_from_deck {
+                g.bad_apple_dismissed = true;
+                log::info!("game mode: Bad Apple (following a deck) dismissed");
+            }
+        }
         self.apply_game_mode(game, false, species, starter)
     }
 
