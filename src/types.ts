@@ -538,6 +538,19 @@ export interface BeatTapConfig {
   every: number;
 }
 
+/** Bad Apple!! (plans/bad-apple.md); mirrors `config::BadAppleConfig`. */
+export interface BadAppleConfig {
+  /** Take over the array while a CDJ plays a track with Bad Apple in its title. */
+  follow_dj_link: boolean;
+  /** Added to the deck's playhead; positive shows a later frame. */
+  offset_ms: number;
+  /** "wrap": pushed outward around the hole; "flat": the plain picture. */
+  mapping: "wrap" | "flat";
+  /** Hue in turns; negative is white. */
+  hue: number;
+  invert: boolean;
+}
+
 export interface AppConfig {
   geometry: GeometryConfig;
   output: OutputConfig;
@@ -553,6 +566,7 @@ export interface AppConfig {
   windows: WindowsConfig;
   video: VideoConfig;
   beat_taps: BeatTapConfig;
+  bad_apple: BadAppleConfig;
   autostart: boolean;
   layers: LayerCfg[];
   saved_stacks: SavedStack[];
@@ -854,6 +868,9 @@ export interface RuntimeStatus {
   performance_recording_secs: number;
   test: TestModeStatus;
   game: GameModeStatus;
+  /** Bad Apple!!: the imported video, a deck playing the track, and what is
+   * showing (plans/bad-apple.md). */
+  bad_apple: BadAppleStatus;
   /** The public floor listener and who is on it. */
   public: PublicStatus;
   /** True while a controller scan is in flight. */
@@ -1041,7 +1058,7 @@ export interface TestModeStatus {
 
 // --- game mode (mirrors src-tauri/src/game/mod.rs, plans/game-mode.md) ---
 
-export type GameKind = "rps" | "life" | "spokewar" | "flak" | "radial_tetris" | "perimeter" | "gathering" | "rimfire" | "echo" | "spacewar" | "trails" | "rally" | "doom";
+export type GameKind = "rps" | "life" | "spokewar" | "flak" | "radial_tetris" | "perimeter" | "gathering" | "rimfire" | "echo" | "spacewar" | "trails" | "rally" | "doom" | "bad_apple";
 export type GameCommand =
   | "move_counter_clockwise"
   | "move_clockwise"
@@ -1106,6 +1123,24 @@ export interface DoomStatus {
 export interface GameCue {
   game: GameKind;
   species: number;
+}
+
+export interface BadAppleStatus {
+  video: { title: string; frames: number; fps: number; duration_secs: number; bytes: number } | null;
+  /** The imported file is there but would not load. */
+  error: string | null;
+  /** A deck playing (or briefly paused on) a Bad Apple track. */
+  deck: number | null;
+  /** The operator stopped the deck's takeover until no deck is on the track. */
+  dismissed: boolean;
+  playing: {
+    /** 1-based; 0 before the start or past the end. */
+    frame: number;
+    frames: number;
+    position_secs: number;
+    deck: number | null;
+    paused: boolean;
+  } | null;
 }
 
 export interface GameModeStatus {

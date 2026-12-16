@@ -67,10 +67,11 @@ test("the Games tab keeps hidden games under a key-holders label, startable by t
   await expect(card.locator(".games-hidden-badge")).toContainText("key holders");
   await expect(page.locator(".games-hidden-label")).toContainText("Secret keys");
   // Open games come first, then the hidden ones; the DOOM easter egg's card
-  // (plans/doom.md) trails them all, deeper still.
+  // (plans/doom.md) and Bad Apple's (plans/bad-apple.md) trail them all.
   await expect(page.locator(".games-card.hidden-game")).toHaveCount(2);
   await expect(page.locator(".games-card.hidden-game").last()).toContainText("Gathering");
-  await expect(page.locator(".games-card").last()).toContainText("DOOM");
+  await expect(page.locator(".games-card").nth(-2)).toContainText("DOOM");
+  await expect(page.locator(".games-card").last()).toContainText("Bad Apple!!");
   await expect(page.locator(".games-card.hidden-game", { hasText: "Gathering" }).locator(".games-hidden-badge")).toContainText("key holders");
   await card.getByRole("button", { name: "Start" }).click();
   await expect.poll(() => sent.some((m) => m.includes('"set_game_mode"') && m.includes('"perimeter"'))).toBe(true);
@@ -169,4 +170,59 @@ test("Echo is played by tapping wedges: no chips, its own join line", async ({ p
   const box = (await canvas.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.3);
   await expect.poll(() => sent.some((m) => m.includes('"game_input"'))).toBe(true);
+});
+
+// Bad Apple!! (plans/bad-apple.md): its own card, Gate machine only.
+
+test("Bad Apple's card says what the decks are doing, starts it, and sets how it looks", async ({ page }) => {
+  const clientId = `bad-apple-${Date.now()}`;
+  const sent: string[] = [];
+  await page.addInitScript((id) => localStorage.setItem("empyrean-client-id", id), clientId);
+  page.on("websocket", (socket) => socket.on("framesent", (frame) => {
+    if (typeof frame.payload === "string") sent.push(frame.payload);
+  }));
+  await page.request.post(`/mock/status?client=${clientId}`, {
+    data: {
+      bad_apple: {
+        video: { title: "Bad Apple!! PV", frames: 6572, fps: 30, duration_secs: 219.07, bytes: 14_200_000 },
+        error: null,
+        deck: 2,
+        dismissed: true,
+        playing: null,
+      },
+    },
+  });
+  await page.goto("/#games");
+  await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
+
+  const card = page.locator(".games-card-bad-apple");
+  await expect(card).toContainText("Bad Apple!! PV");
+  await expect(card).toContainText("6,572 frames at 30 fps");
+  await expect(card).toContainText("Stopped here while deck 2 plays it; back when no deck is on the track.");
+
+  await card.getByRole("button", { name: "Start" }).click();
+  await expect.poll(() => sent.some((m) => m.includes('"set_game_mode"') && m.includes('"bad_apple"'))).toBe(true);
+
+  await card.getByRole("radio", { name: "Flat" }).click();
+  await expect.poll(() => sent.some((m) => m.includes('"set_config"') && m.includes('"mapping":"flat"'))).toBe(true);
+  await card.getByRole("radio", { name: "Amber" }).click();
+  await expect.poll(() => sent.some((m) => m.includes('"set_config"') && m.includes('"hue":0.08'))).toBe(true);
+  // React Aria keeps the switch's input visually hidden: press its label.
+  await card.getByText("Follow CDJs", { exact: true }).click();
+  await expect(card.getByRole("switch", { name: "Follow CDJs" })).not.toBeChecked();
+  await expect.poll(() => sent.some((m) => m.includes('"set_config"') && m.includes('"follow_dj_link":false'))).toBe(true);
+
+  // Removing asks inline first.
+  await card.getByRole("button", { name: "Remove" }).click();
+  await expect(card).toContainText("Remove the video?");
+  await card.getByRole("button", { name: "Keep" }).click();
+  await expect(card).not.toContainText("Remove the video?");
+});
+
+test("Bad Apple can't start with nothing imported", async ({ page }) => {
+  await page.goto("/#games");
+  await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
+  const card = page.locator(".games-card-bad-apple");
+  await expect(card).toContainText("No video imported");
+  await expect(card.getByRole("button", { name: "Start" })).toBeDisabled();
 });

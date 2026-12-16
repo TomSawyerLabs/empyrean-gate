@@ -74,6 +74,21 @@ embed), both forms, DJ LINK + manual.
   when no deck is on the track, so the next play brings it back.
 - `cargo run --bin engine-smoke -- --patch` checks both raster styles on the
   GPU: the picture's middle lights ~6k LEDs wrapped and none flat.
+- mp4box 2.6: the codec description (avcC/hvcC/vpcC/av1C) is written with
+  `new MultiBufferStream()` + `box.write(stream)`, then the 8-byte box
+  header sliced off. `DataStream` doesn't type-check there.
+- Playwright's bundled Chromium has no H.264 decoder; an import test needs
+  `channel: "chrome"`. Headless `msedge` exits at launch on noook ("Target
+  page, context or browser has been closed"). Test clip: ffmpeg `-vf format=nv12 -c:v
+  h264_qsv` (QSV `hwupload` fails with "Could not create the texture").
+- Starting a game during the fade-out of one that just ended reused the
+  fading sim (same kind, so not "stale"); Bad Apple's was past its end and
+  ended at once ("game mode: Bad Apple!! ended — the video ended" one second
+  after "started"). A start after a frame with no game now builds a fresh
+  sim. Rebuilding on `expired()` instead loops forever: a wall-clock sim
+  crosses its end between frames, so every frame rebuilt it.
+- The mock backend's `set_config` echo dropped the client's `/mock/status`
+  patch, so the card fell back to "No video imported" after one setting.
 
 ## Progress
 
@@ -81,9 +96,13 @@ embed), both forms, DJ LINK + manual.
 - [x] 2 takeover
 - [x] 3 DJ LINK
 - [x] 4 upload + status
-- [x] 5 patch node
-- [ ] 6 UI
-- [ ] 7 docs
+- [x] 5 patch node (f828047)
+- [x] 6 UI
+- [x] 7 docs (README bullet)
+- [x] e2e: a real 90-frame H.264 clip imported through the card in headless
+  Chrome against a real headless backend; the stored pack's bar sits at
+  column 80 in frame 45 as encoded; Start, end by itself, restart, Stop
+- [x] Copy reviewed by Gemini 4 Neon
 
 ## Things not to do
 

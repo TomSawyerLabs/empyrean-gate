@@ -2311,6 +2311,9 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
     // mid-game reseeds the world, which for a continuous ecosystem is fine.
     let mut game_rt: Option<GameRuntime> = None;
     let mut game_fade = 0.0f32;
+    // Whether a game was wanted last frame: a start during the fade-out of a
+    // stopped or ended game is a new game, not the old one resumed.
+    let mut game_was_desired = false;
     let mut game_prev_beat = 0.0f32;
     // Bad Apple (plans/bad-apple.md): which deck the video follows.
     let mut bad_apple_follow = crate::badapple::DjFollow::default();
@@ -3623,10 +3626,13 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
         if let Some(kind) = game_desired {
             let theta = (cfg.geometry.spokes as usize).clamp(8, crate::game::GRID_MAX_THETA);
             // A raster sim's θ is its frame width, not a spoke count; only
-            // the grid games follow the geometry.
-            let stale = game_rt.as_ref().is_none_or(|rt| {
-                rt.kind != kind || (rt.sim.raster().is_none() && rt.sim.theta() != theta)
-            });
+            // the grid games follow the geometry. A start during a fade-out
+            // gets a fresh sim: the fading one may have ended itself (Bad
+            // Apple's video is past its end) and would end again at once.
+            let stale = !game_was_desired
+                || game_rt.as_ref().is_none_or(|rt| {
+                    rt.kind != kind || (rt.sim.raster().is_none() && rt.sim.theta() != theta)
+                });
             if stale {
                 // Seeded from the wall clock so every game session's soup is
                 // different; determinism within a session is what matters.
@@ -3634,6 +3640,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 game_rt = Some(GameRuntime::new(kind, theta, game_species, seed, game_now));
             }
         }
+        game_was_desired = game_desired.is_some();
         game_fade = if game_desired.is_some() {
             (game_fade + dt / GAME_FADE_SECS).min(1.0)
         } else {

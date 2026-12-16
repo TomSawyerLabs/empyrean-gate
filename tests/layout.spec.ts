@@ -106,8 +106,10 @@ async function overflows(
 
     // Deliberately off-screen (`data-layout-exempt`) or a screen-reader-only box
     // (the standard 1px clipped `.visually-hidden` pattern, which by definition
-    // "clips its content").
-    const exempt = (el: Element) => !!el.closest("[data-layout-exempt], .visually-hidden");
+    // "clips its content"). React Aria's VisuallyHidden (around a Switch's or
+    // Checkbox's input) is the same box, styled inline rather than by class.
+    const exempt = (el: Element) =>
+      !!el.closest('[data-layout-exempt], .visually-hidden, [style*="clip-path: inset(50%)"]');
 
     /// True when the element lives inside a scroll region other than <main> — a
     /// Live control column, a modal's scroll area. Content there is reachable by

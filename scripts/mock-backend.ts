@@ -969,8 +969,15 @@ const server = Bun.serve({
         case "set_config":
           // Echo only to the requesting browser. This matches the real backend's
           // save acknowledgement without leaking a test's Settings edits into
-          // other fully-parallel pages sharing this mock process.
-          ws.send(JSON.stringify({ type: "state", config: msg.config, status }));
+          // other fully-parallel pages sharing this mock process. The status
+          // keeps this client's `/mock/status` patch, as `hello` does.
+          ws.send(
+            JSON.stringify({
+              type: "state",
+              config: msg.config,
+              status: { ...status, ...(overrides.get(clients.get(ws) ?? "") ?? {}) },
+            }),
+          );
           break;
         case "set_master":
           // The real backend clamps the same way (engine SetMaster).

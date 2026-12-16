@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGate } from "./state";
 import GateCanvas from "./GateCanvas";
 import GameButtons from "./GameButtons";
+import BadAppleCard from "./BadAppleCard";
 import {
   chipColor,
   chipCount,
@@ -44,6 +45,9 @@ export default function Games() {
   // code and its controls are its own page. Admins get a card so they can
   // see it, stop it, and start it to show someone — and learn the code.
   const doomRunning = active === "doom";
+  // Bad Apple (plans/bad-apple.md) is not a game either: its own card, and
+  // nothing to play but turning the picture.
+  const badAppleRunning = active === "bad_apple";
   const knob = activeGame?.knob ?? { label: "Species", min: 3, max: 5, start: 3 };
   // The knob value is shared across games; show it clamped to the running
   // game's own bounds (the sim clamps the same way).
@@ -198,6 +202,7 @@ export default function Games() {
             )}
           </div>
         )}
+        {isAdmin && <BadAppleCard />}
         {isAdmin && blockedBy && !active && (
           <p className="hint">
             “{blockedBy}” is running on the show scheduler — stop the show
@@ -210,7 +215,7 @@ export default function Games() {
             after 3 minutes without input; Stop ends it now.
           </p>
         )}
-        {isAdmin && active && !doomRunning && (
+        {isAdmin && active && !doomRunning && !badAppleRunning && (
           <label className="row">
             <span>{knob.label}</span>
             <input
@@ -237,8 +242,13 @@ export default function Games() {
       </section>
 
       <section className="panel games-play">
-        <h3>{active ? `Play ${activeGame?.name ?? (doomRunning ? "DOOM" : "")}` : "Play"}</h3>
-        {doomRunning ? (
+        <h3>{active ? `Play ${activeGame?.name ?? (doomRunning ? "DOOM" : badAppleRunning ? "Bad Apple!!" : "")}` : "Play"}</h3>
+        {badAppleRunning ? (
+          <p className="games-join">
+            Bad Apple!! is on the array. Tap your side of the array below to
+            turn the picture toward you.
+          </p>
+        ) : doomRunning ? (
           <p className="games-join">
             DOOM is running. The controller and HUD are on the DOOM page.{" "}
             <button

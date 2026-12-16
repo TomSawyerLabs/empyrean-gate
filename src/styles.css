@@ -7522,3 +7522,167 @@ button.hue-swatch-button[aria-expanded="true"] {
   min-width: 36px;
   min-height: 36px;
 }
+
+/* Bad Apple!! card on the Games tab (plans/bad-apple.md). */
+.games-card-bad-apple {
+  flex-wrap: wrap;
+  border-color: #4a4a58;
+}
+
+.games-card-bad-apple.active {
+  border-color: #e8e8f0;
+  background: #1a1a22;
+}
+
+.bad-apple-body {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bad-apple-state {
+  margin: 0;
+  color: var(--accent2);
+}
+
+.bad-apple-video,
+.bad-apple-import,
+.bad-apple-link,
+.bad-apple-confirm,
+.bad-apple-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bad-apple-video > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.bad-apple-link {
+  flex: 1;
+  min-width: 260px;
+}
+
+.bad-apple-link .react-aria-TextField {
+  flex: 1;
+}
+
+.bad-apple-link input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.bad-apple-bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bad-apple-bar-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #2a2445;
+  overflow: hidden;
+}
+
+.bad-apple-bar-fill {
+  height: 100%;
+  background: var(--accent2);
+}
+
+.bad-apple-error {
+  margin: 0;
+  color: #ff8a7a;
+}
+
+.bad-apple-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #2a2445;
+}
+
+.bad-apple-settings .segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bad-apple-settings .segmented button {
+  min-height: 36px;
+  padding: 0 12px;
+}
+
+.bad-apple-settings .segmented button[data-selected] {
+  border-color: var(--accent2);
+  box-shadow: inset 0 0 0 1px var(--accent2);
+}
+
+.bad-apple-tints button::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--tint);
+  vertical-align: -1px;
+}
+
+.bad-apple-offset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bad-apple-offset input {
+  width: 7em;
+}
+
+.bad-apple-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.bad-apple-switch-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: #2a2445;
+  transition: background 0.15s;
+}
+
+.bad-apple-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #cfcae6;
+  transition: transform 0.15s;
+}
+
+.bad-apple-switch[data-selected] .bad-apple-switch-track {
+  background: var(--accent2);
+}
+
+.bad-apple-switch[data-selected] .bad-apple-switch-track::after {
+  transform: translateX(16px);
+}
+
+.bad-apple-switch[data-focus-visible] .bad-apple-switch-track {
+  outline: 2px solid var(--accent2);
+  outline-offset: 2px;
+}

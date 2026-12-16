@@ -1045,7 +1045,7 @@ impl SharedState {
         starter: Option<crate::game::GameController>,
     ) -> Result<(), String> {
         if game == Some(crate::game::GameKind::BadApple) && self.bad_apple.lock().pack.is_none() {
-            return Err("No Bad Apple video is imported yet: import one on the Games tab.".into());
+            return Err("No Bad Apple!! video is imported yet. Import one on the Games tab.".into());
         }
         if game.is_none() {
             // Stop while a deck has Bad Apple on the array: that takeover is
