@@ -201,7 +201,7 @@ test("Bad Apple's card says what the decks are doing, starts it, and sets how it
   const card = page.locator(".games-card-bad-apple");
   await expect(card).toContainText("Bad Apple!! PV");
   await expect(card).toContainText("6,572 frames at 30 fps");
-  await expect(card).toContainText("Stopped here while deck 2 plays it; back when no deck is on the track.");
+  await expect(card).toContainText("Stopped while deck 2 plays it · it follows decks again once no deck is on the track");
 
   await card.getByRole("button", { name: "Start" }).click();
   await expect.poll(() => sent.some((m) => m.includes('"set_game_mode"') && m.includes('"bad_apple"'))).toBe(true);
@@ -269,7 +269,7 @@ test("typing the secret code anywhere lands on the Bad Apple page", async ({ pag
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("#badapple");
   await expect(page.getByRole("heading", { name: "Bad Apple!!" })).toBeVisible();
   // Nothing on this Gate yet: nothing to play.
-  await expect(page.getByText("Bad Apple!! isn't on this Gate yet.")).toBeVisible();
+  await expect(page.getByText("Bad Apple!! isn't on this Gate right now.")).toBeVisible();
   await expect(page.getByRole("button", { name: "▶ Play" })).toBeDisabled();
 });
 

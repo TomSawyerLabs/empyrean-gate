@@ -274,23 +274,43 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   `--no-default-features --features shader-hot-reload` builds without it.
   Design notes: `plans/doom.md`.
 - **It runs Bad Apple!!** The shadow-art music video, across the whole ring.
-  The footage is not in this repo: the Games tab's Bad Apple!! card imports
-  an MP4 (a file, or a link through the media resolver), the Gate machine's
-  own browser decodes every frame with WebCodecs, and the Gate stores a frame
-  pack (256×192 greyscale, each frame deflated on its own) in
-  `<config dir>/bad-apple/`. When a CDJ plays a track with Bad Apple in its
-  title, the video takes over, crossfaded like a game, and follows that
-  deck's DJ LINK playhead: scrubs, loops, and pauses (a paused deck holds its
-  frame for 8 s, then the array returns to the show). A deck offset lines up a
-  version of the song whose intro differs from the video's. Start plays it
-  from the top without a deck, over a running show; Stop gives the array
-  back, and while a deck drives it, keeps it off until no deck is on the
-  track. By default the picture wraps around the central hole, so the
-  silhouettes in the middle of the frame aren't lost in it (Flat is the
-  other choice). It shows in white or a chosen colour, optionally inverted,
-  and tapping the array preview turns it to face you. A **Bad Apple!!**
-  patch node outputs the current frame to any patch as a texture (looping
-  when no deck is playing it).
+  The footage is not in this repo; each Gate gets its own copy. When it has
+  none, the Gate downloads the video through the media resolver (`yt-dlp`
+  must be on `PATH`) from the source link on the Games tab's Bad Apple!!
+  card, at startup and every 10 minutes until that works. The card can also
+  download it again or upload an MP4. The Gate converts the video locally
+  with Windows Media Foundation (hardware decoding when available; other
+  platforms can't convert yet) into a 256×192 greyscale frame pack, each
+  frame compressed on its own. The pack and the soundtrack stay in
+  `<config dir>/bad-apple/`. Remove deletes both and stops the automatic
+  download.
+  - **The secret page**: open `/#badapple`, or type `badapple` anywhere in
+    the UI. Anyone may start it there. That phone plays the song and is the
+    clock: it reports where its audio is, less the output latency, four times
+    a second, and the array follows it. If the phone stops reporting (it
+    sleeps or drops off the network), the video runs on by itself from where
+    it was. Leaving the page or pressing Stop ends it; only that phone or an
+    operator can stop it.
+  - **When a CDJ plays a track with Bad Apple in its title**, a deck wins over
+    everything else and the video follows that deck's DJ LINK playhead:
+    scrubs, loops, and pauses (a paused deck holds its frame for 8 s, then the
+    array returns to the show). The card's "When a deck plays it" setting picks
+    the look: **Mask the show** (the default) keeps the show running and lets
+    it through only where the picture is light, so the silhouettes cut black
+    shapes out of it (Invert swaps them); **Replace the show** takes the
+    array over, crossfaded like a game. A version of the song within 10 s of the video's
+    length follows the playhead (plus the deck offset, for an intro that
+    differs); any other version (an extended mix or a remix) loops the video
+    on its beats, at the track's BPM against the original's 138.
+  - The card's Start plays it from the top without a deck, over a running
+    show. Stop returns the array to the show and, while a deck drives it,
+    keeps Bad Apple!! off until no deck is on the track. By default the picture wraps around the central
+    hole, so the silhouettes in the middle of the frame aren't lost in it
+    (Flat is the other choice). It shows in white or a chosen colour,
+    optionally inverted, and tapping the array preview turns it to face you.
+    A **Bad Apple!!** patch node outputs the current frame to any patch as a
+    texture, following whatever drives the run (a deck or a phone) and
+    looping on its own otherwise.
   Design notes: `plans/bad-apple.md`.
 - **Patches (early)**: a node-graph alternative to the layer stack — wire
   generators (including Coordinate, Feedback, Perlin noise with 1-8

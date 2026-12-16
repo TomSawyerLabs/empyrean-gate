@@ -54,7 +54,8 @@ export default function BadApple() {
       await audio.play();
     } catch (e) {
       void context.close();
-      setError(e instanceof Error ? `The phone would not play the song: ${e.message}` : String(e));
+      const why = e instanceof Error ? ` (${e.message})` : "";
+      setError(`Your phone couldn't play the song${why}. Check it isn't muted, then tap Play again.`);
       return;
     }
     client.setGameMode("bad_apple", undefined, true);
@@ -107,12 +108,12 @@ export default function BadApple() {
   const video = ba?.video ?? null;
   const job = ba?.job ?? null;
   let line: string;
-  if (mine && deck !== null) line = `A DJ is playing Bad Apple!! on deck ${deck}; the array follows them now.`;
-  else if (mine) line = `${clock(position)} of ${clock(video?.duration_secs ?? 0)} · tap your side of the array below to turn the picture toward you.`;
-  else if (active) line = "Bad Apple!! is on the array now.";
+  if (mine && deck !== null) line = "A DJ is playing Bad Apple!!; the Gate follows the DJ now.";
+  else if (mine) line = `${clock(position)} of ${clock(video?.duration_secs ?? 0)} · tap where you're standing on the ring below to turn the picture toward you`;
+  else if (active) line = "Bad Apple!! is already playing on the Gate.";
   else if (video) line = "Your phone plays the song; the array follows it. Turn your sound up.";
-  else if (job) line = `The Gate is fetching it${job.fraction > 0 ? ` (${Math.round(job.fraction * 100)}%)` : ""}. Back in a moment.`;
-  else line = "Bad Apple!! isn't on this Gate yet.";
+  else if (job) line = `The Gate is getting it ready${job.fraction > 0 ? ` (${Math.round(job.fraction * 100)}%)` : ""}. Ready in a moment.`;
+  else line = "Bad Apple!! isn't on this Gate right now.";
 
   return (
     <div className="doom-page bad-apple-page">

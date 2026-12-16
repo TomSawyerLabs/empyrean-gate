@@ -62,12 +62,13 @@ versions of the track? idk..."
 
 ### Decisions (agent's calls, reported; the deck ones are settings)
 
-7. **The Gate downloads it itself.** `yt-dlp` (already the media resolver's
-   optional provider tool) fetches two streams from a configurable source URL
-   (default the well-known YouTube upload): an H.264 MP4 video-only stream ≤
-   480p to convert, and the m4a audio to play on phones. In the background at
-   startup when nothing is stored, and on demand from the card. No ffmpeg
-   needed (nothing is merged).
+7. **The Gate downloads it itself**, through the media resolver (`yt-dlp`),
+   from a configurable source URL (default the well-known YouTube upload,
+   whose muxed format 18 is 480×360 H.264 + AAC, 7.8 MiB). One file: the Gate
+   converts its video and serves the same file to phones as the audio
+   (`/media/file/bad-apple-audio`, ranged). In the background at startup when
+   nothing is stored (retrying every 10 min; `auto_download`, which Remove
+   turns off), and on demand from the card. No ffmpeg needed.
 8. **The Gate converts** (replaces decision 4): a `VideoSource` seam with one
    backend, Windows Media Foundation (Source Reader, hardware transforms on,
    NV12 out, so the Y plane is the luma). Uploaded files go through the same
@@ -81,7 +82,7 @@ versions of the track? idk..."
    video runs on free from where it was; a deck playing the track wins.
 10. **A deck makes it an element.** Look setting: **Mask the show** (default
     for decks: the show plays through the light, silhouettes black; invert
-    swaps) or **Full video**. Versions: when the deck's track length is
+    swaps) or **Replace the show**. Versions: when the deck's track length is
     within 10 s of the video's, it follows the playhead (+ offset); any other
     version (remix, extended) loops the video beat-matched,
     `(playhead + offset) × track BPM / 138`.
@@ -90,13 +91,13 @@ versions of the track? idk..."
 
 - [x] 8 `VideoSource` seam + Media Foundation backend + converter tests
       (synthetic clip fixture, generated, not footage)
-- [ ] 9 Sources: stored audio, upload goes to the Gate's converter, yt-dlp
+- [x] 9 Sources: stored audio, upload goes to the Gate's converter, yt-dlp
       download with progress in status, startup fetch
-- [ ] 10 Listener clock: socket message, precedence deck > listener > free
-- [ ] 11 Deck element: mask look in the shader, version detection, BPM loop
-- [ ] 12 Secret page `/#badapple` + typed code; card updates; drop
+- [x] 10 Listener clock: socket message, precedence deck > listener > free
+- [x] 11 Deck element: mask look in the shader, version detection, BPM loop
+- [x] 12 Secret page `/#badapple` + typed code; card updates; drop
       `badAppleImport.ts`'s decoder and `mp4box`
-- [ ] 13 Docs, e2e (real download, conversion, phone-style audio sync)
+- [x] 13 Docs, e2e (real download, conversion, phone-style audio sync)
 
 ## Plan
 
@@ -135,6 +136,24 @@ versions of the track? idk..."
   crosses its end between frames, so every frame rebuilt it.
 - The mock backend's `set_config` echo dropped the client's `/mock/status`
   patch, so the card fell back to "No video imported" after one setting.
+- Media Foundation hands out one more frame than the clip holds unless
+  timestamps are rebased to the first frame (the H.264 reorder delay shifts
+  them all by one frame).
+- ffmpeg `drawbox` evaluates `t` once, not per frame: the moving-bar fixture
+  needs `overlay=x=t*100`.
+- `winget install yt-dlp` fails in user scope from an elevated shell;
+  `--scope machine` works.
+- The mask needs a flag the shader can read: `game_mask` took the old
+  `_pad_touch1` uniform slot (same layout, both the engine and patch ABI).
+- The secret page silenced itself right after Play: the "run ended" check
+  saw `game.active` still unset before the Gate's next status. It now waits
+  until it has seen the run on.
+- Cancel waited out yt-dlp's ~12 s resolve; the resolve now races the cancel
+  flag (dropping it kills yt-dlp, `kill_on_drop`).
+- Real run (debug build, noook): startup fetch of the YouTube upload, 8.2 MB,
+  converted in 73 s to 6572 frames (12.9 MB pack); headless Chrome on
+  `/#badapple` drove it with `listener: true`, the Gate's frame within a
+  report of the page's audio.
 
 ## Progress
 
@@ -149,6 +168,12 @@ versions of the track? idk..."
   Chrome against a real headless backend; the stored pack's bar sits at
   column 80 in frame 45 as encoded; Start, end by itself, restart, Stop
 - [x] Copy reviewed by Gemini 4 Neon
+- [x] Phase 2: steps 8–13 (download, convert, secret page, listener clock,
+  deck element)
+- [x] Phase 2 copy reviewed by Gemini 4 Neon (applied: download wording
+  throughout, "Replace the show", "Uploading", the guest page's lines and
+  error, the offset hint's direction; declined: "offset ignored for other
+  versions", which is wrong, and renaming Shape)
 
 ## Things not to do
 

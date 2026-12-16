@@ -35,7 +35,7 @@ const TINTS: { id: string; label: string; hue: number }[] = [
 
 const STAGES: Record<NonNullable<BadAppleStatus["job"]>["stage"], string> = {
   downloading: "Downloading",
-  receiving: "Receiving the file",
+  receiving: "Uploading",
   converting: "Converting",
 };
 
@@ -56,19 +56,19 @@ function stateLine(ba: BadAppleStatus, cfg: BadAppleConfig): string {
     const at = `${clock(playing.position_secs)} of ${clock(video?.duration_secs ?? 0)}`;
     if (playing.deck !== null) {
       const look = cfg.deck_look === "mask" ? " · masking the show" : "";
-      if (playing.paused) return `Deck ${playing.deck} paused · holding its frame${look} · ${at}`;
-      const version = playing.other_version ? " (another version, on its beats)" : "";
+      if (playing.paused) return `Deck ${playing.deck} paused · holding the frame for 8 s${look} · ${at}`;
+      const version = playing.other_version ? " (another version, beat-matched)" : "";
       return `Following deck ${playing.deck}${version}${look} · ${at}`;
     }
     if (playing.listener) {
       return playing.paused
         ? `Paused on the phone that started it · ${at}`
-        : `With the audio on the phone that started it · ${at}`;
+        : `Following the phone that started it · ${at}`;
     }
-    return `Playing on its own · ${at}`;
+    return `Playing without a deck or phone · ${at}`;
   }
   if (ba.deck !== null && ba.dismissed) {
-    return `Stopped here while deck ${ba.deck} plays it; back when no deck is on the track.`;
+    return `Stopped while deck ${ba.deck} plays it · it follows decks again once no deck is on the track`;
   }
   if (ba.deck !== null && !video) return `Deck ${ba.deck} is playing it, but the Gate has no video yet.`;
   if (ba.deck !== null && !cfg.follow_dj_link) return `Deck ${ba.deck} is playing it, but Follow CDJs is off.`;
@@ -132,13 +132,13 @@ export default function BadAppleCard() {
             </span>
           ) : (
             <span className="hint">
-              No video yet. The Gate keeps it on this machine and never shares it.
+              No video yet. Download it or upload an MP4 below; the Gate keeps it on this machine.
             </span>
           )}
           {video && !job && (
             confirmRemove ? (
               <span className="bad-apple-confirm">
-                Remove the video? The Gate won't fetch it again by itself.{" "}
+                Remove the video? This also stops the automatic download.{" "}
                 <Button
                   className="danger"
                   onPress={() => {
@@ -202,7 +202,7 @@ export default function BadAppleCard() {
                 <Input placeholder="A YouTube link or a direct .mp4" />
               </TextField>
               <Button type="submit" isDisabled={!link.trim()}>
-                {video ? "Download again" : "Download"}
+                {video && link.trim() === cfg.source_url ? "Download again" : "Download"}
               </Button>
             </form>
             <FileTrigger
@@ -223,7 +223,7 @@ export default function BadAppleCard() {
           <SwitchField isSelected={cfg.auto_download} onChange={(on) => set({ auto_download: on })}>
             <SwitchButton className="bad-apple-switch">
               <span className="bad-apple-switch-track" aria-hidden="true" />
-              Fetch it by itself when it's missing
+              Download it automatically when it's missing
             </SwitchButton>
           </SwitchField>
           <SwitchField isSelected={cfg.follow_dj_link} onChange={(on) => set({ follow_dj_link: on })}>
@@ -246,7 +246,7 @@ export default function BadAppleCard() {
               }}
             >
               <ToggleButton id="mask">Mask the show</ToggleButton>
-              <ToggleButton id="video">The video</ToggleButton>
+              <ToggleButton id="video">Replace the show</ToggleButton>
             </ToggleButtonGroup>
           </div>
           <NumberField
@@ -260,8 +260,9 @@ export default function BadAppleCard() {
             <Label>Deck offset (ms)</Label>
             <Input />
             <Text slot="description" className="hint">
-              Positive runs the video ahead of the deck. Another version of the
-              song (a different length) loops the video on its beats instead.
+              Positive runs the video ahead of the deck: raise it if the picture
+              lags the music. A version of the song with a different length
+              loops the video on the track's beats instead.
             </Text>
           </NumberField>
           <div className="field-row">
