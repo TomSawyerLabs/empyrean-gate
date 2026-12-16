@@ -9,6 +9,7 @@ pub mod audio;
 pub mod autostart;
 pub mod badapple;
 pub mod badapple_convert;
+pub mod badapple_source;
 pub mod config;
 pub mod diagnostics;
 pub mod discovery;

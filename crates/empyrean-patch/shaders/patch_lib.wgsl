@@ -52,7 +52,7 @@ struct Globals {
     // multiple of 16 bytes.
     touch_count: u32,
     image_mask: u32,  // bit k: media cell k holds a Still image (patch only)
-    _pad_touch1: u32,
+    game_mask: u32,   // raster game masks the scene instead of replacing it
     _pad_touch2: u32,
 }
 

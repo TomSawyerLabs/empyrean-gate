@@ -60,8 +60,8 @@ pub enum GameKind {
     /// controller and the HUD (plans/doom.md). Reached by a secret code, not
     /// the Games tab, and not a playlist cue.
     Doom,
-    /// Bad Apple!!, the shadow-art video, from the pack imported on the Gate
-    /// machine (plans/bad-apple.md). Not a game: a takeover that follows a
+    /// Bad Apple!!, the shadow-art video, from the pack the Gate converts
+    /// (plans/bad-apple.md). Not a game: a takeover that follows a
     /// CDJ playing the track, or that the operator starts. Not a playlist cue.
     BadApple,
 }
@@ -607,6 +607,9 @@ pub struct GameControl {
     /// The operator stopped that; the engine clears it once no deck is on
     /// the track.
     pub bad_apple_dismissed: bool,
+    /// The audio position the phone that started Bad Apple last reported
+    /// (`controller` is that phone's connection).
+    pub bad_apple_report: Option<crate::badapple::ListenerReport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -634,6 +637,7 @@ impl Default for GameControl {
             last_input: None,
             bad_apple_from_deck: false,
             bad_apple_dismissed: false,
+            bad_apple_report: None,
         }
     }
 }

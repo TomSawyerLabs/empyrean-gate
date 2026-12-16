@@ -811,11 +811,23 @@ pub struct BadAppleConfig {
     /// version of the song whose intro differs from the video's.
     pub offset_ms: i32,
     pub mapping: crate::badapple::Mapping,
+    /// What a deck playing it shows: a mask over the show, or the video.
+    pub deck_look: crate::badapple::Look,
     /// Hue in turns; negative = white.
     pub hue: f32,
     /// Light the shadows instead of the background.
     pub invert: bool,
+    /// Where the Gate fetches the video at runtime (a provider page or a
+    /// direct MP4; plans/bad-apple.md phase 2).
+    pub source_url: String,
+    /// Fetch `source_url` when nothing is stored, and keep trying until it
+    /// works. Removing the video turns this off.
+    pub auto_download: bool,
 }
+
+/// The widely mirrored YouTube upload of the PV: its 360p muxed MP4 (H.264
+/// and AAC) is what the media resolver picks.
+pub const BAD_APPLE_SOURCE_URL: &str = "https://www.youtube.com/watch?v=FtutLA63Cp8";
 
 impl Default for BadAppleConfig {
     fn default() -> Self {
@@ -823,8 +835,11 @@ impl Default for BadAppleConfig {
             follow_dj_link: true,
             offset_ms: 0,
             mapping: crate::badapple::Mapping::Wrap,
+            deck_look: crate::badapple::Look::Mask,
             hue: -1.0,
             invert: false,
+            source_url: BAD_APPLE_SOURCE_URL.into(),
+            auto_download: true,
         }
     }
 }

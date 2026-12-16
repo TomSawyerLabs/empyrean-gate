@@ -136,7 +136,10 @@
     "error": null,
     "deck": null,
     "dismissed": false,
-    "playing": null
+    "playing": null,
+    "audio": false,
+    "job": null,
+    "job_error": null
   },
   "public": {
     "enabled": false,

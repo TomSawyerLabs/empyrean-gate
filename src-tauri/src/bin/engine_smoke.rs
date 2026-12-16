@@ -567,6 +567,38 @@ fn bad_apple_mapping_check(engine: &mut Engine, inputs: &FrameInputs) -> Result<
     anyhow::ensure!(lit[0] > 0, "wrapped Bad Apple: the middle of the picture lit nothing");
     anyhow::ensure!(lit[1] == 0, "flat Bad Apple: {} LEDs lit inside the hole's shadow", lit[1]);
     println!("bad apple mapping OK: the picture's middle lights {} LEDs wrapped, none flat", lit[0]);
+
+    // As a mask (a deck playing it): the scene shows through the picture's
+    // light and nowhere else.
+    let mut render = |game_mask: u32| -> Result<Vec<u8>> {
+        let mut inputs = inputs.clone();
+        inputs.globals.game_active = 1;
+        inputs.globals.game_mix = 1.0;
+        inputs.globals.game_theta = WIDTH as u32;
+        inputs.globals.game_rings = HEIGHT as u32;
+        inputs.globals.game_style = 3;
+        inputs.globals.game_mask = game_mask;
+        inputs.game_cells = Some(middle.clone());
+        let mut last = None;
+        for _ in 0..2 {
+            last = engine.render(&inputs).context("bad apple mask")?.map(<[u8]>::to_vec);
+            inputs.game_cells = None;
+        }
+        last.context("no frame read back")
+    };
+    let picture = render(0)?;
+    let masked = render(1)?;
+    let leds = |rgb: &[u8]| rgb.chunks_exact(3).map(|p| p.to_vec()).collect::<Vec<_>>();
+    let (picture, masked) = (leds(&picture), leds(&masked));
+    let through = masked.iter().filter(|p| p.iter().any(|&c| c > 8)).count();
+    let leaked = picture
+        .iter()
+        .zip(&masked)
+        .filter(|(pic, out)| pic[0] < 8 && out.iter().any(|&c| c > 8))
+        .count();
+    anyhow::ensure!(through > 0, "Bad Apple mask: no scene showed through the picture");
+    anyhow::ensure!(leaked == 0, "Bad Apple mask: {leaked} LEDs lit where the picture is black");
+    println!("bad apple mask OK: the scene shows on {through} LEDs, none in the shadows");
     Ok(())
 }
 

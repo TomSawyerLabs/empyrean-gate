@@ -75,7 +75,10 @@ pub struct Globals {
     /// Bit k set: image slot k of the media buffer holds a loaded image
     /// (Still image nodes; slot 0 is the live video, see `video_active`).
     pub image_mask: u32,
-    pub _pad_touch: [u32; 2],
+    /// Non-zero: the raster game is a mask over the scene rather than a
+    /// picture in its place (Bad Apple!! under a deck, plans/bad-apple.md).
+    pub game_mask: u32,
+    pub _pad_touch: u32,
 }
 
 #[repr(C)]

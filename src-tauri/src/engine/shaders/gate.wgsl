@@ -54,7 +54,7 @@ struct Globals {
     // shared uniform stay the same size.
     touch_count: u32,
     image_mask: u32,  // bit k: media cell k holds a Still image (patch only)
-    _pad_touch1: u32,
+    game_mask: u32,   // raster game masks the scene instead of replacing it
     _pad_touch2: u32,
 }
 
@@ -1701,7 +1701,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     // when it isn't, the engine fades their intensity out with the same
     // crossfade and drops them once the world is fully on.
     if G.game_active != 0u {
-        acc = mix(acc, game_color(ctx), clamp(G.game_mix, 0.0, 1.0));
+        let game = game_color(ctx);
+        // A mask (Bad Apple!! under a deck): the scene shows through the
+        // picture's light. The raster is grey then, so any channel is it.
+        let over = select(game, acc * game.g, G.game_mask != 0u);
+        acc = mix(acc, over, clamp(G.game_mix, 0.0, 1.0));
     }
 
     for (var e = 0u; e < G.effect_count; e++) {
@@ -1733,7 +1737,11 @@ fn game_over(@builtin(global_invocation_id) gid: vec3u) {
         return;
     }
     let scene = unpack4x8unorm(OUT[idx]).rgb;
-    let game = unpack4x8unorm(gate_finish(game_color(gate_ctx(idx)))).rgb;
+    let raw = game_color(gate_ctx(idx));
+    var game = unpack4x8unorm(gate_finish(raw)).rgb;
+    if G.game_mask != 0u {
+        game = scene * raw.g;
+    }
     let rgb = mix(scene, game, clamp(G.game_mix, 0.0, 1.0));
     let r = u32(rgb.r * 255.0 + 0.5);
     let g = u32(rgb.g * 255.0 + 0.5);

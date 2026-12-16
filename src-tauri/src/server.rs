@@ -3,8 +3,9 @@
 //!
 //! Also hosts:
 //! - `/qr.svg?data=...` — QR rendering for the connect dialog.
-//! - `POST /bad-apple/video`, `POST /bad-apple/remove` (loopback only) — the
-//!   Bad Apple frame pack the Games tab builds from a video (plans/bad-apple.md).
+//! - `POST /bad-apple/upload`, `/download`, `/cancel`, `/remove` (loopback
+//!   only) — the Bad Apple!! video the Gate fetches or is given, and converts
+//!   (plans/bad-apple.md); its audio is `/media/file/bad-apple-audio`.
 //! - `POST /handover` (loopback only) — lets a freshly-started backend take over:
 //!   this instance stops its sACN output, hands back config + layer phases, and
 //!   exits shortly after, so the successor can continue with visual continuity.
@@ -98,12 +99,13 @@ async fn serve(state: Arc<SharedState>, remote: RemoteChains) {
         .route("/qr.svg", get(qr_svg))
         .route("/handover/state", get(handover_state))
         .route("/handover", post(handover))
+        // Streamed to disk and capped by `badapple_source::MAX_SOURCE_BYTES`.
         .route(
-            "/bad-apple/video",
-            post(bad_apple_import).layer(axum::extract::DefaultBodyLimit::max(
-                crate::badapple::MAX_PACK_BYTES,
-            )),
+            "/bad-apple/upload",
+            post(bad_apple_upload).layer(axum::extract::DefaultBodyLimit::disable()),
         )
+        .route("/bad-apple/download", post(bad_apple_download))
+        .route("/bad-apple/cancel", post(bad_apple_cancel))
         .route("/bad-apple/remove", post(bad_apple_remove))
         .route("/media/resolve", post(resolve_media))
         .route("/media/stream/{id}", get(stream_media))
@@ -175,6 +177,7 @@ async fn serve(state: Arc<SharedState>, remote: RemoteChains) {
     state.server_bound.store(true, Ordering::SeqCst);
     // Only the process that owns the control port may mutate the shared media
     // cache/config. During hot takeover the old and new binaries overlap briefly.
+    tokio::spawn(crate::badapple_source::auto_fetch(state.clone(), cache_media.clone()));
     tokio::spawn(crate::videocache::run(state.clone(), cache_media));
     // The public floor: a second listener, started and stopped by its config
     // (Settings → Public floor) without a restart.
@@ -462,48 +465,61 @@ async fn recent_diagnostics(
 /// The Games tab's Bad Apple import (plans/bad-apple.md): a frame pack the
 /// browser built. Loopback only, like starting a game: what the array shows
 /// is the Gate machine's call. Validated in full before it replaces anything.
-async fn bad_apple_import(
+#[derive(serde::Deserialize)]
+struct BadAppleUploadQuery {
+    #[serde(default)]
+    title: String,
+}
+
+/// An MP4 from the card: stored, then converted on the Gate (progress in
+/// the status). 202 once it is received.
+async fn bad_apple_upload(
     State(ctx): State<Ctx>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    body: axum::body::Bytes,
+    Query(query): Query<BadAppleUploadQuery>,
+    body: axum::body::Body,
 ) -> Response {
     if !addr.ip().is_loopback() {
-        return (StatusCode::FORBIDDEN, "Bad Apple is imported on the Gate machine.").into_response();
+        return (StatusCode::FORBIDDEN, "Bad Apple!! is managed on the Gate machine.").into_response();
     }
-    let stored =
-        tokio::task::spawn_blocking(move || crate::badapple::store(&crate::badapple::data_dir(), &body))
-            .await;
-    match stored {
-        Ok(Ok(pack)) => {
-            let video = {
-                let mut library = ctx.state.bad_apple.lock();
-                library.pack = Some(Arc::new(pack));
-                library.error = None;
-                library.video()
-            };
-            ctx.state.broadcast_state();
-            axum::Json(video).into_response()
-        }
-        Ok(Err(e)) => (StatusCode::BAD_REQUEST, e).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("import task failed: {e}")).into_response(),
+    match crate::badapple_source::upload(ctx.state.clone(), query.title, body).await {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
     }
 }
 
+/// Fetch the configured source now (the same job the startup fetch runs).
+async fn bad_apple_download(State(ctx): State<Ctx>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Response {
+    if !addr.ip().is_loopback() {
+        return (StatusCode::FORBIDDEN, "Bad Apple!! is managed on the Gate machine.").into_response();
+    }
+    let url = ctx.state.config.read().bad_apple.source_url.clone();
+    match crate::badapple_source::start_download(ctx.state.clone(), ctx.media.clone(), url) {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(e) => (StatusCode::CONFLICT, e).into_response(),
+    }
+}
+
+async fn bad_apple_cancel(State(ctx): State<Ctx>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Response {
+    if !addr.ip().is_loopback() {
+        return (StatusCode::FORBIDDEN, "Bad Apple!! is managed on the Gate machine.").into_response();
+    }
+    crate::badapple_source::cancel(&ctx.state);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// Remove the video, and stop the Gate fetching it again by itself.
 async fn bad_apple_remove(State(ctx): State<Ctx>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Response {
     if !addr.ip().is_loopback() {
-        return (StatusCode::FORBIDDEN, "Bad Apple is managed on the Gate machine.").into_response();
+        return (StatusCode::FORBIDDEN, "Bad Apple!! is managed on the Gate machine.").into_response();
     }
-    match crate::badapple::remove(&crate::badapple::data_dir()) {
+    match crate::badapple_source::remove(&ctx.state) {
         Ok(()) => {
-            {
-                let mut library = ctx.state.bad_apple.lock();
-                library.pack = None;
-                library.error = None;
-            }
-            ctx.state.broadcast_state();
+            ctx.state.update_config(|cfg| cfg.bad_apple.auto_download = false);
+            crate::badapple_source::publish(&ctx.state);
             StatusCode::NO_CONTENT.into_response()
         }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => (StatusCode::CONFLICT, e).into_response(),
     }
 }
 
@@ -588,6 +604,10 @@ async fn serve_media_file_ranged_entry(
 ) -> Option<(std::path::PathBuf, String)> {
     if let Some(hit) = crate::videocache::cached_file(id) {
         return Some(hit);
+    }
+    // Bad Apple!!'s source, played as audio by the phone that starts it.
+    if id == crate::badapple_source::AUDIO_MEDIA_ID {
+        return crate::badapple_source::audio_file();
     }
     // Local-file entries stream straight from their configured path.
     let cfg = ctx.state.config.read();
@@ -3202,7 +3222,16 @@ async fn handle_msg(
             // is the running game.
             let doom = game == Some(crate::game::GameKind::Doom)
                 || (game.is_none() && state.game.lock().active == Some(crate::game::GameKind::Doom));
-            if !addr.ip().is_loopback() && !doom {
+            // Bad Apple!! too (plans/bad-apple.md): its secret page starts
+            // it, the phone plays the audio, and only that phone may stop it.
+            let bad_apple = game == Some(crate::game::GameKind::BadApple);
+            let bad_apple_stop =
+                game.is_none() && state.game.lock().active == Some(crate::game::GameKind::BadApple);
+            if !addr.ip().is_loopback() && bad_apple_stop {
+                if let Err(message) = state.stop_bad_apple_listener(conn_id) {
+                    let _ = send_json(tx, &ServerMsg::Error { message }).await;
+                }
+            } else if !addr.ip().is_loopback() && !doom && !bad_apple {
                 let _ = send_json(
                     tx,
                     &ServerMsg::Error {
@@ -3211,7 +3240,7 @@ async fn handle_msg(
                 )
                 .await;
             } else {
-                let starter = (claim && doom).then(|| crate::game::GameController {
+                let starter = (claim && (doom || bad_apple)).then(|| crate::game::GameController {
                     conn_id,
                     client_id: client_id.clone(),
                 });
@@ -3222,6 +3251,9 @@ async fn handle_msg(
         }
         ClientMsg::GameRelease => {
             state.game_controller_left(conn_id);
+        }
+        ClientMsg::BadAppleClock { position_ms, playing } => {
+            state.bad_apple_listener_report(conn_id, position_ms, playing);
         }
         ClientMsg::SetGameConfig {
             species,

@@ -1045,7 +1045,7 @@ impl SharedState {
         starter: Option<crate::game::GameController>,
     ) -> Result<(), String> {
         if game == Some(crate::game::GameKind::BadApple) && self.bad_apple.lock().pack.is_none() {
-            return Err("No Bad Apple!! video is imported yet. Import one on the Games tab.".into());
+            return Err("Bad Apple!! isn't on this Gate yet. It downloads by itself, or an operator can import it on the Games tab.".into());
         }
         if game.is_none() {
             // Stop while a deck has Bad Apple on the array: that takeover is
@@ -1149,6 +1149,7 @@ impl SharedState {
             g.commands.clear();
             g.keys.clear();
             g.controller = starter.filter(|_| game.is_some());
+            g.bad_apple_report = None;
             g.mirror = false;
             g.ended = None;
         }
@@ -1254,6 +1255,34 @@ impl SharedState {
     /// Connection teardown: a departing controller frees the controls. The
     /// engine lifts its held keys and starts the leave clock when it sees the
     /// change on its next frame.
+    /// The phone that started Bad Apple!! reporting where its audio is.
+    /// Anyone else's report is ignored.
+    pub fn bad_apple_listener_report(&self, conn_id: u64, position_ms: f64, playing: bool) {
+        let mut g = self.game.lock();
+        let starter = g.controller.as_ref().is_some_and(|c| c.conn_id == conn_id);
+        if g.active == Some(crate::game::GameKind::BadApple) && starter && position_ms.is_finite() {
+            g.bad_apple_report = Some(crate::badapple::ListenerReport {
+                position_ms,
+                playing,
+                at: Instant::now(),
+            });
+        }
+    }
+
+    /// A guest stopping Bad Apple!!: only the run they started (an operator's,
+    /// or a deck's, is not theirs to stop).
+    pub fn stop_bad_apple_listener(&self, conn_id: u64) -> Result<(), String> {
+        {
+            let g = self.game.lock();
+            let theirs = g.active == Some(crate::game::GameKind::BadApple)
+                && g.controller.as_ref().is_some_and(|c| c.conn_id == conn_id);
+            if !theirs {
+                return Err("Only the phone that started Bad Apple!! can stop it.".into());
+            }
+        }
+        self.apply_game_mode(None, false, None, None)
+    }
+
     pub fn game_controller_left(&self, conn_id: u64) {
         let mut g = self.game.lock();
         if g.controller.as_ref().is_some_and(|c| c.conn_id == conn_id) {

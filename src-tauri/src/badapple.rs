@@ -2,13 +2,14 @@
 //! shown across the array as a takeover mode (`GameKind::BadApple`) and as a
 //! patch texture node (`bad_apple`).
 //!
-//! The footage is not ours to ship (the repo is public), so it is imported on
-//! the Gate machine: the browser decodes the video (`src/badAppleImport.ts`)
-//! and uploads a **frame pack** — every frame at 256×192 grey, each frame
-//! raw-deflated on its own so any one of them decodes alone (a DJ can scrub).
-//! This module parses and stores that pack, decides which frame is showing
-//! (a CDJ playing the track on DJ LINK, or the operator's own start), and is
-//! the `GameSim` arm that turns the frame into the raster the shader maps.
+//! The footage is not ours to ship (the repo is public), so the Gate fetches
+//! it at runtime or is given a file (`badapple_source`) and converts it
+//! (`badapple_convert`) into a **frame pack** — every frame at 256×192 grey,
+//! each frame raw-deflated on its own so any one of them decodes alone (a DJ
+//! can scrub). This module parses and stores that pack, decides which frame
+//! is showing (a CDJ playing the track on DJ LINK, the phone that started it,
+//! or the operator's own start), and is the `GameSim` arm that turns the
+//! frame into the raster the shader maps.
 //!
 //! Pack layout, little-endian:
 //!
@@ -179,12 +180,20 @@ impl Pack {
     }
 }
 
-/// The imported video as the app holds it (`SharedState::bad_apple`).
+/// The stored video as the app holds it (`SharedState::bad_apple`), and the
+/// download/upload/conversion job (`badapple_source`).
 #[derive(Default)]
 pub struct Library {
     pub pack: Option<Arc<Pack>>,
     /// The file is there but would not load.
     pub error: Option<String>,
+    /// The loader has looked (so "no pack" means none is stored).
+    pub loaded: bool,
+    /// `source.mp4` is stored, to play as audio.
+    pub audio: bool,
+    pub job: Option<crate::protocol::BadAppleJob>,
+    pub job_error: Option<String>,
+    pub cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Library {
@@ -206,8 +215,11 @@ pub fn spawn_load(state: Arc<crate::state::SharedState>) {
         .name("bad-apple-load".into())
         .spawn(move || {
             let loaded = load(&data_dir());
+            let audio = crate::badapple_source::source_path(&data_dir()).is_file();
             {
                 let mut library = state.bad_apple.lock();
+                library.loaded = true;
+                library.audio = audio;
                 match loaded {
                     Ok(pack) => {
                         if let Some(p) = &pack {
@@ -222,7 +234,7 @@ pub fn spawn_load(state: Arc<crate::state::SharedState>) {
                     }
                 }
             }
-            state.broadcast_state();
+            crate::badapple_source::publish(&state);
         });
     if let Err(e) = spawned {
         log::error!("bad apple: could not start the loader thread: {e}");
@@ -298,13 +310,69 @@ pub fn is_bad_apple_title(title: &str) -> bool {
     squashed.contains("badapple")
 }
 
+/// Bad Apple!! (feat. nomico), the PV's audio, is 138 BPM.
+pub const ORIGINAL_BPM: f64 = 138.0;
+/// A deck's track this much longer or shorter than the video is another
+/// version of the song (a remix, an extended mix), not the one the PV cuts to.
+pub const VERSION_TOLERANCE_SECS: f64 = 10.0;
+/// The phone that started it reports a few times a second; this long without
+/// a report and it is gone (the video runs on by itself from there).
+pub const LISTENER_STALE_SECS: f32 = 2.0;
+
 /// A deck the video follows, this frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct DeckLock {
     pub deck: u8,
     /// Where the deck is in its track.
     pub playhead_ms: f64,
     pub playing: bool,
+    /// The track's length and tempo from its rekordbox metadata (0 unknown).
+    pub track_secs: u32,
+    pub bpm: f64,
+}
+
+impl DeckLock {
+    /// Another version of the song: its length is not the video's (and its
+    /// tempo is known, to match the video to it).
+    pub fn other_version(&self, video_secs: f64) -> bool {
+        self.track_secs > 0
+            && self.bpm > 0.0
+            && (f64::from(self.track_secs) - video_secs).abs() > VERSION_TOLERANCE_SECS
+    }
+
+    /// The video position this deck stands for. The PV's own version follows
+    /// the playhead; any other loops the video, its beats on the track's.
+    pub fn video_ms(&self, offset_ms: f64, video_secs: f64) -> f64 {
+        let at = self.playhead_ms + offset_ms;
+        if self.other_version(video_secs) {
+            (at * self.bpm / ORIGINAL_BPM).rem_euclid(video_secs * 1000.0)
+        } else {
+            at
+        }
+    }
+}
+
+/// Where the phone that started it is in the audio it plays (already less
+/// its output latency), when that was heard.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ListenerReport {
+    pub position_ms: f64,
+    pub playing: bool,
+    pub at: Instant,
+}
+
+impl ListenerReport {
+    pub fn position_at(&self, now: Instant) -> f64 {
+        if self.playing {
+            self.position_ms + now.saturating_duration_since(self.at).as_secs_f64() * 1000.0
+        } else {
+            self.position_ms
+        }
+    }
+
+    pub fn fresh(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.at).as_secs_f32() < LISTENER_STALE_SECS
+    }
 }
 
 /// Picks the deck Bad Apple follows. A deck qualifies while its loaded track
@@ -357,6 +425,8 @@ impl DjFollow {
                 deck: device.number,
                 playhead_ms,
                 playing: device.playing,
+                track_secs: track.map_or(0, |t| t.duration_seconds),
+                bpm: track.map_or(0.0, |t| t.bpm),
             };
             if best.as_ref().is_none_or(|(r, _)| rank > *r) {
                 best = Some((rank, lock));
@@ -367,6 +437,19 @@ impl DjFollow {
         self.current = best.as_ref().map(|(_, lock)| lock.deck);
         best.map(|(_, lock)| lock)
     }
+}
+
+/// What a deck playing the track puts on the array (plans/bad-apple.md,
+/// decision 10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Look {
+    /// The show goes on through the picture's light; the silhouettes are
+    /// black (invert swaps them). An element of the VJ's show.
+    #[default]
+    Mask,
+    /// The video itself, in place of the show.
+    Video,
 }
 
 /// How the takeover maps the picture onto the ring.
@@ -387,7 +470,10 @@ pub enum Mapping {
 pub enum Clock {
     /// A deck playing (or holding) the track.
     Deck(DeckLock),
-    /// The operator's start: the video's own rate from when the sim began.
+    /// The phone that started it, playing the audio.
+    Listener(ListenerReport),
+    /// The video's own rate: the operator's start, or after the phone went
+    /// quiet (from where it was).
     Free,
 }
 
@@ -455,6 +541,12 @@ impl BadAppleSim {
             // A fresh import while showing: start its free clock over.
             self.started = Instant::now();
         }
+        if drive.clock == Clock::Free && self.clock != Clock::Free {
+            // Going free (the phone went quiet): carry on from here.
+            let at = std::time::Duration::from_secs_f64(self.position_ms().max(0.0) / 1000.0);
+            let now = Instant::now();
+            self.started = now.checked_sub(at).unwrap_or(now);
+        }
         self.pack = drive.pack.clone();
         self.clock = drive.clock;
         self.offset_ms = drive.offset_ms;
@@ -470,7 +562,11 @@ impl BadAppleSim {
     /// Where the video is, ms, by the current clock.
     pub fn position_ms(&self) -> f64 {
         match self.clock {
-            Clock::Deck(lock) => lock.playhead_ms + self.offset_ms,
+            Clock::Deck(lock) => match &self.pack {
+                Some(pack) => lock.video_ms(self.offset_ms, pack.duration_secs()),
+                None => lock.playhead_ms + self.offset_ms,
+            },
+            Clock::Listener(report) => report.position_at(Instant::now()),
             Clock::Free => self.started.elapsed().as_secs_f64() * 1000.0,
         }
     }
@@ -527,8 +623,8 @@ impl BadAppleSim {
         }
     }
 
-    /// The operator's start ends with the video; a deck's never does (it
-    /// lets go when the deck stops, in the engine).
+    /// A start ends with the video; a deck's never does (it lets go when the
+    /// deck stops, in the engine).
     pub fn expired(&self) -> Option<String> {
         if let Some(e) = &self.error {
             return Some(e.clone());
@@ -537,7 +633,7 @@ impl BadAppleSim {
             return Some("no Bad Apple video is imported".into());
         };
         match self.clock {
-            Clock::Free if self.position_ms() >= pack.duration_secs() * 1000.0 => {
+            Clock::Free | Clock::Listener(_) if self.position_ms() >= pack.duration_secs() * 1000.0 => {
                 Some("the video ended".into())
             }
             _ => None,
@@ -552,9 +648,18 @@ impl BadAppleSim {
             position_secs: (self.position_ms() / 1000.0) as f32,
             deck: match self.clock {
                 Clock::Deck(lock) => Some(lock.deck),
-                Clock::Free => None,
+                _ => None,
             },
-            paused: matches!(self.clock, Clock::Deck(lock) if !lock.playing),
+            paused: match self.clock {
+                Clock::Deck(lock) => !lock.playing,
+                Clock::Listener(report) => !report.playing,
+                Clock::Free => false,
+            },
+            listener: matches!(self.clock, Clock::Listener(_)),
+            other_version: match (self.clock, &self.pack) {
+                (Clock::Deck(lock), Some(pack)) => lock.other_version(pack.duration_secs()),
+                _ => false,
+            },
         }
     }
 
@@ -564,6 +669,8 @@ impl BadAppleSim {
         match self.clock {
             Clock::Deck(lock) if !lock.playing => format!("deck {} paused at {at}", lock.deck),
             Clock::Deck(lock) => format!("following deck {} · {at}", lock.deck),
+            Clock::Listener(report) if !report.playing => format!("paused on the phone at {at}"),
+            Clock::Listener(_) => format!("with the phone's audio · {at}"),
             Clock::Free => format!("{at}"),
         }
     }
@@ -809,7 +916,7 @@ mod tests {
     fn the_sim_shows_the_decks_frame_tinted() {
         let pack = Arc::new(Pack::parse(&encode_pack("x", 30_000, &frames(60))).unwrap());
         let mut sim = BadAppleSim::new();
-        let lock = DeckLock { deck: 2, playhead_ms: 1_000.0, playing: true };
+        let lock = DeckLock { deck: 2, playhead_ms: 1_000.0, playing: true, ..Default::default() };
         sim.drive(&drive(&pack, Clock::Deck(lock)));
         sim.tick();
         assert!(sim.take_dirty());
@@ -850,6 +957,49 @@ mod tests {
         let mut empty = BadAppleSim::new();
         empty.drive(&Drive { pack: None, ..drive(&pack, Clock::Free) });
         assert!(empty.expired().unwrap().contains("no Bad Apple video"));
+    }
+
+    #[test]
+    fn another_version_loops_on_its_beats() {
+        // The PV's own length (within 10 s): the playhead, plus the offset.
+        let own = DeckLock { playhead_ms: 60_000.0, track_secs: 225, bpm: 138.0, ..Default::default() };
+        assert!(!own.other_version(219.0));
+        assert_eq!(own.video_ms(500.0, 219.0), 60_500.0);
+        // A 6-minute 170 BPM remix: the video runs 170/138 as fast, looped.
+        let remix = DeckLock { playhead_ms: 200_000.0, track_secs: 360, bpm: 170.0, ..Default::default() };
+        assert!(remix.other_version(219.0));
+        let expected = (200_000.0 * 170.0 / 138.0) % 219_000.0;
+        assert!((remix.video_ms(0.0, 219.0) - expected).abs() < 1e-6);
+        // No metadata: nothing to match tempo to, so the playhead.
+        let unknown = DeckLock { playhead_ms: 1_000.0, ..Default::default() };
+        assert!(!unknown.other_version(219.0));
+    }
+
+    #[test]
+    fn the_phone_is_the_clock_then_the_video_runs_on() {
+        let pack = Arc::new(Pack::parse(&encode_pack("x", 30_000, &frames(300))).unwrap());
+        let mut sim = BadAppleSim::new();
+        let heard = Instant::now() - Duration::from_millis(100);
+        let report = ListenerReport { position_ms: 5_000.0, playing: true, at: heard };
+        sim.drive(&drive(&pack, Clock::Listener(report)));
+        let at = sim.position_ms();
+        assert!((5_100.0..5_200.0).contains(&at), "extrapolated from the report: {at}");
+        assert!(sim.status().listener);
+        // Paused on the phone: the picture holds.
+        let paused = ListenerReport { playing: false, ..report };
+        sim.drive(&drive(&pack, Clock::Listener(paused)));
+        assert_eq!(sim.position_ms(), 5_000.0);
+        assert!(sim.status().paused);
+        // The phone goes quiet: the video carries on from where it was.
+        sim.drive(&drive(&pack, Clock::Free));
+        let on = sim.position_ms();
+        assert!((5_000.0..5_100.0).contains(&on), "carried on from 5 s: {on}");
+        assert!(report.fresh(Instant::now()));
+        assert!(!ListenerReport { at: Instant::now() - Duration::from_secs(3), ..report }.fresh(Instant::now()));
+        // Past the end of the audio, the phone's run ends with the video.
+        let done = ListenerReport { position_ms: 10_500.0, playing: true, at: Instant::now() };
+        sim.drive(&drive(&pack, Clock::Listener(done)));
+        assert_eq!(sim.expired().as_deref(), Some("the video ended"));
     }
 
     #[test]

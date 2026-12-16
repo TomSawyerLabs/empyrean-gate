@@ -149,8 +149,11 @@
     "follow_dj_link": true,
     "offset_ms": 0,
     "mapping": "wrap",
+    "deck_look": "mask",
     "hue": -1.0,
-    "invert": false
+    "invert": false,
+    "source_url": "https://www.youtube.com/watch?v=FtutLA63Cp8",
+    "auto_download": true
   },
   "autostart": false,
   "layers": [

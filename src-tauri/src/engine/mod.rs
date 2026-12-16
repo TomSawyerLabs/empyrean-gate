@@ -3600,10 +3600,24 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
         let bad_apple_pack = state.bad_apple.lock().pack.clone();
         let bad_apple_lock =
             bad_apple_follow.pick(&pioneer_devices, &state.pioneer_tracks.lock(), Instant::now());
-        let bad_apple_clock = match bad_apple_lock {
-            Some(lock) if cfg.bad_apple.follow_dj_link => crate::badapple::Clock::Deck(lock),
+        // Under no deck, the phone that started it is the clock while it
+        // keeps reporting the audio it plays.
+        let bad_apple_listener = {
+            let g = state.game.lock();
+            (g.active == Some(crate::game::GameKind::BadApple) && g.controller.is_some())
+                .then_some(g.bad_apple_report)
+                .flatten()
+                .filter(|report| report.fresh(Instant::now()))
+        };
+        let bad_apple_clock = match (bad_apple_lock, bad_apple_listener) {
+            (Some(lock), _) if cfg.bad_apple.follow_dj_link => crate::badapple::Clock::Deck(lock),
+            (_, Some(report)) => crate::badapple::Clock::Listener(report),
             _ => crate::badapple::Clock::Free,
         };
+        // A deck makes it an element of the show: a mask, unless set to the
+        // video itself.
+        let bad_apple_mask = matches!(bad_apple_clock, crate::badapple::Clock::Deck(_))
+            && cfg.bad_apple.deck_look == crate::badapple::Look::Mask;
         let bad_apple_dismissed = {
             let mut g = state.game.lock();
             if bad_apple_lock.is_none() {
@@ -3661,7 +3675,8 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                     pack: bad_apple_pack.clone(),
                     clock: bad_apple_clock,
                     offset_ms: f64::from(cfg.bad_apple.offset_ms),
-                    hue: cfg.bad_apple.hue,
+                    // A mask is plain grey: the show supplies the colour.
+                    hue: if bad_apple_mask { -1.0 } else { cfg.bad_apple.hue },
                     invert: cfg.bad_apple.invert,
                     mapping: cfg.bad_apple.mapping,
                 });
@@ -3784,7 +3799,9 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
         // it leaves) — unless the operator's overlay toggle keeps them on top.
         // Once the world is fully on they are dropped outright; state still
         // ages out below so nothing piles up for the moment the game ends.
-        let game_gain = if game_overlay { 1.0 } else { 1.0 - game_mix };
+        // A mask keeps the show, so it keeps the show's effects too.
+        let game_masks = bad_apple_mask && game_rt.as_ref().is_some_and(|rt| rt.kind == crate::game::GameKind::BadApple);
+        let game_gain = if game_overlay || game_masks { 1.0 } else { 1.0 - game_mix };
         let game_suppress = game_gain <= 0.0;
         // The floor-input level is the operator's volume knob on the play
         // surface: every tap, stroke and pad from every client is scaled by
@@ -4052,12 +4069,14 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
         );
 
         // Bad Apple nodes show the deck's frame while one plays the track
-        // (the takeover's clock), else loop the video at its own rate.
+        // (the takeover's clock) or the phone's while it plays the audio,
+        // else loop the video at its own rate.
         let bad_apple_node_frame = bad_apple_pack.as_ref().and_then(|pack| {
             let ms = match bad_apple_clock {
                 crate::badapple::Clock::Deck(lock) => {
-                    lock.playhead_ms + f64::from(cfg.bad_apple.offset_ms)
+                    lock.video_ms(f64::from(cfg.bad_apple.offset_ms), pack.duration_secs())
                 }
+                crate::badapple::Clock::Listener(report) => report.position_at(Instant::now()),
                 crate::badapple::Clock::Free => {
                     (state.started.elapsed().as_secs_f64() * 1000.0)
                         % (pack.duration_secs() * 1000.0)
@@ -4104,7 +4123,8 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                 } else {
                     0
                 },
-                _pad_touch: [0; 2],
+                game_mask: u32::from(game_masks),
+                _pad_touch: 0,
                 video_width,
                 video_height,
                 video_active: u32::from(video_active),
@@ -4302,6 +4322,7 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
             ready_inputs.globals.game_theta = 0;
             ready_inputs.globals.game_rings = 0;
             ready_inputs.globals.game_style = 0;
+            ready_inputs.globals.game_mask = 0;
             match ready.render(&ready_inputs) {
                 Ok(Some(rgb)) => {
                     ready_rgb.clear();
@@ -4871,6 +4892,9 @@ fn run_frames(state: &Arc<SharedState>, engine: &mut Engine) {
                             .as_ref()
                             .filter(|rt| game_desired == Some(rt.kind))
                             .and_then(|rt| rt.sim.bad_apple_status()),
+                        audio: library.audio,
+                        job: library.job.clone(),
+                        job_error: library.job_error.clone(),
                     }
                 };
                 st.discovery_running = state

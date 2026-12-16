@@ -418,6 +418,13 @@ pub enum ClientMsg {
     /// controls up now rather than holding them until this connection
     /// drops. The leave clock starts; anyone else may take them.
     GameRelease,
+    /// The phone that started Bad Apple!! (plans/bad-apple.md): where the
+    /// audio it plays is, already less its output latency. A few times a
+    /// second; the array follows it. Anyone else's is ignored.
+    BadAppleClock {
+        position_ms: f64,
+        playing: bool,
+    },
     /// Arm/disarm hardware test mode. Open to every client (the commissioning
     /// workflow is a phone in your hand at the array), but refused while the
     /// show scheduler is running a playlist — see `SharedState::set_test_mode`.
@@ -1110,6 +1117,37 @@ pub struct BadAppleStatus {
     pub dismissed: bool,
     /// What the array shows, while it shows Bad Apple.
     pub playing: Option<BadApplePlaying>,
+    /// The stored source can be played as audio (`/media/file/bad-apple-audio`).
+    pub audio: bool,
+    /// A download, upload or conversion under way.
+    pub job: Option<BadAppleJob>,
+    /// Why the last one failed, until the next one starts.
+    pub job_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BadAppleJob {
+    pub stage: BadAppleJobStage,
+    /// 0..1; 0 while it is not known.
+    pub fraction: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BadAppleJobStage {
+    Downloading,
+    Receiving,
+    Converting,
+}
+
+impl BadAppleJobStage {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Downloading => "downloading",
+            Self::Receiving => "receiving an upload",
+            Self::Converting => "converting",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -1129,8 +1167,13 @@ pub struct BadApplePlaying {
     pub position_secs: f32,
     /// The deck it follows; `None` for the operator's own start.
     pub deck: Option<u8>,
-    /// The deck is paused and the picture held.
+    /// The deck (or the phone) is paused and the picture held.
     pub paused: bool,
+    /// Following the phone that started it, which plays the audio.
+    pub listener: bool,
+    /// The deck plays another version of the song: the video loops on its
+    /// beats instead of following the playhead.
+    pub other_version: bool,
 }
 
 /// Another sACN source heard on the wire, and what it means for our output.
