@@ -34,10 +34,10 @@ test("the fps and pkt/s meters line up with each other", async ({ page }) => {
   // "11520 pkt/s", and the two histograms sat visibly offset in the ring.
   await page.goto("/#live");
   await page.locator('.app[data-connected="yes"]').waitFor({ state: "attached" });
-  // fps, load, and pkt/s (output is on in the mock status).
+  // fps, load, hitches, and pkt/s (output is on in the mock status).
   const bars = page.locator(".ring-meters .sparkbars svg");
   const values = page.locator(".ring-meters .spark-value");
-  await expect(bars).toHaveCount(3);
+  await expect(bars).toHaveCount(4);
 
   for (const [what, rows] of [
     ["histograms", bars],
