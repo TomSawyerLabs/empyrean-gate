@@ -15,6 +15,9 @@ A reverse proxy on the show machine connects from 127.0.0.1. Pointing it at
 the operator port refuses proxied requests instead of trying to tell a proxy
 from a person, and why the public listener exists at all.
 
+The console itself has a third, proxy-only port for its HTTPS name; see
+[The console over HTTPS](#the-console-over-https) below.
+
 ## What the public listener enforces
 
 - **Allowlisted messages**: draw, effects and shapes, game input and commands,
@@ -117,6 +120,42 @@ server config, certificate storage, and a Cloudflare API token in the show
 config — all duplicating what Caddy does well, and a TLS bug in the app would
 take the operator UI down with it. The LAN direct path already needs a proxy
 for the certificate, and the internet path needs a tunnel anyway.
+
+## The console over HTTPS
+
+Browsers open the mic only on secure pages, so an admin phone needs the
+console at an HTTPS name for the Agents drawer's 🎤. The console has a
+proxy-only port for that, `server.proxied_port` (default 9522, 0 turns it
+off). It binds 127.0.0.1, serves the same UI and routes as 9520, and
+re-addresses every request to the client the proxy names
+(`CF-Connecting-IP`, else the last `X-Forwarded-For` entry). So nobody
+arriving through it is the operator: they join with the join or admin
+token like any LAN phone, and the admin token is never sent to them. A
+request the proxy says came from this machine, or one with no proxy header
+at all, is refused, and so is a cross-origin one.
+
+The same split DNS as the floor's LAN path:
+
+- **At the venue**: a local DNS override points the name at the show
+  machine; Caddy there serves it with a DNS-01 certificate:
+
+  ```caddyfile
+  app.example.org {
+      tls {
+          dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+      }
+      reverse_proxy 127.0.0.1:9522
+  }
+  ```
+
+- **Anywhere else**: the name resolves publicly to the show machine's
+  cloudflared tunnel (`service: http://127.0.0.1:9522`), with Cloudflare
+  Access in front, so only the crew's addresses reach the console's own
+  token check.
+
+Then set Settings → Access → **Console URL** (`https://app.example.org`):
+⊕ Connect's Admin QR uses it instead of the LAN address. Guest QRs keep the
+LAN address.
 
 ## Settings → Public floor
 

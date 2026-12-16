@@ -29,6 +29,7 @@ pub mod prolink_analysis;
 pub mod prolink_db;
 pub mod prolink_sim;
 pub mod protocol;
+pub mod proxied_server;
 pub mod public;
 pub mod pixlite_api;
 pub mod public_server;

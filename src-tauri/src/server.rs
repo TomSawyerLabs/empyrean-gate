@@ -132,7 +132,15 @@ async fn serve(state: Arc<SharedState>, remote: RemoteChains) {
                 .allow_origin(Any)
                 .allow_methods([axum::http::Method::GET, axum::http::Method::POST])
                 .allow_headers([header::CONTENT_TYPE, header::RANGE]),
-        )
+        );
+    // The same routes for a reverse proxy on this machine (`proxied_port`):
+    // every request is re-addressed to the client the proxy names, so no one
+    // arriving through it is the loopback operator.
+    let behind_proxy = app
+        .clone()
+        .layer(axum::middleware::from_fn(crate::proxied_server::readdress))
+        .with_state(ctx.clone());
+    let app = app
         .layer(axum::middleware::from_fn_with_state(
             ctx.clone(),
             refuse_proxied_requests,
@@ -171,6 +179,7 @@ async fn serve(state: Arc<SharedState>, remote: RemoteChains) {
     // The public floor: a second listener, started and stopped by its config
     // (Settings → Public floor) without a restart.
     tokio::spawn(crate::public_server::supervise(state.clone()));
+    tokio::spawn(crate::proxied_server::serve(state.clone(), behind_proxy));
     log::info!("web UI + control server on http://{addr}");
     let shutdown_state = state.clone();
     let server = axum::serve(

@@ -205,10 +205,21 @@ pub struct ServerConfig {
     /// `CF-Connecting-IP`, `X-Real-IP`, `Forwarded`). This listener treats a
     /// loopback peer as the operator, and a proxy on the show machine connects
     /// from loopback — so proxying it would make every visitor the operator.
-    /// The public listener (`PublicConfig`) is the surface built to sit behind
-    /// a proxy. Leave this on; it exists so the one fatal misconfiguration
-    /// fails loudly instead of silently.
+    /// The public listener (`PublicConfig`) and `proxied_port` are the
+    /// surfaces built to sit behind a proxy. Leave this on; it exists so the
+    /// one fatal misconfiguration fails loudly instead of silently.
     pub refuse_proxied: bool,
+    /// The same console for a reverse proxy on this machine: Caddy serving the
+    /// venue LAN's HTTPS name, cloudflared carrying it from the internet. It
+    /// binds 127.0.0.1 only and believes the proxy's forwarded client address,
+    /// so nobody arriving through it is ever the loopback operator; they join
+    /// like any LAN phone. HTTPS is what lets a phone's browser use the mic.
+    /// 0 turns it off. Machine-local, like the rest of `server`.
+    pub proxied_port: u16,
+    /// The console's HTTPS address through that proxy
+    /// (`https://app.example.org`), once it exists. The Connect dialog's Admin
+    /// QR uses it instead of this machine's LAN address. Empty = not set up.
+    pub console_url: String,
 }
 
 impl Default for ServerConfig {
@@ -218,6 +229,8 @@ impl Default for ServerConfig {
             port: 9520,
             max_preview_clients: 10,
             refuse_proxied: true,
+            proxied_port: 9522,
+            console_url: String::new(),
             auth_token: None,
             join_token: String::new(),
             admin_token: String::new(),

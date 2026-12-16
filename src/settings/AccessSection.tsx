@@ -33,6 +33,7 @@ export function ClientsPanel() {
         </button>
       </label>
       <WifiAndPosterFields />
+      <ConsoleUrlField />
       {list.length === 0 && <p className="hint">No devices yet — use ⊕ Connect in the top bar.</p>}
       {list.map((c) => (
         <div className="client-row" key={c.id}>
@@ -147,6 +148,33 @@ export function ClientsPanel() {
         </p>
       </details>
     </section>
+  );
+}
+
+/** The console's HTTPS name (docs/public-deploy.md, "The console over HTTPS").
+ *  Committed on blur, normalised to an origin with no trailing slash. */
+function ConsoleUrlField() {
+  const { client, config } = useGate();
+  const saved = config?.server.console_url ?? "";
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!config) return null;
+  const commit = () => {
+    if (draft === null) return;
+    const next = draft.trim().replace(/\/+$/, "");
+    setDraft(null);
+    if (next !== saved) client.setConfig({ ...config, server: { ...config.server, console_url: next } });
+  };
+  return (
+    <div className="console-url">
+      <TextField className="field-col" value={draft ?? saved} onChange={setDraft} onBlur={commit}>
+        <Label>Console URL</Label>
+        <Input placeholder="https://app.example.org" onKeyDown={(e) => e.key === "Enter" && commit()} />
+      </TextField>
+      <p className="hint">
+        The console's HTTPS address, through a proxy on this machine pointed at port{" "}
+        {config.server.proxied_port || "(off)"}. The Admin QR uses it, so admin phones can use the 🎤.
+      </p>
+    </div>
   );
 }
 

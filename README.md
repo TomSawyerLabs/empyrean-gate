@@ -273,6 +273,25 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   stop it from the banner or the Games tab (where the card shows the code).
   `--no-default-features --features shader-hot-reload` builds without it.
   Design notes: `plans/doom.md`.
+- **It runs Bad Apple!!** The shadow-art music video, across the whole ring.
+  The footage is not in this repo: the Games tab's Bad Apple!! card imports
+  an MP4 (a file, or a link through the media resolver), the Gate machine's
+  own browser decodes every frame with WebCodecs, and the Gate stores a frame
+  pack (256×192 greyscale, each frame deflated on its own) in
+  `<config dir>/bad-apple/`. When a CDJ plays a track with Bad Apple in its
+  title, the video takes over, crossfaded like a game, and follows that
+  deck's DJ LINK playhead: scrubs, loops, and pauses (a paused deck holds its
+  frame for 8 s, then the array returns to the show). A deck offset lines up a
+  version of the song whose intro differs from the video's. Start plays it
+  from the top without a deck, over a running show; Stop gives the array
+  back, and while a deck drives it, keeps it off until no deck is on the
+  track. By default the picture wraps around the central hole, so the
+  silhouettes in the middle of the frame aren't lost in it (Flat is the
+  other choice). It shows in white or a chosen colour, optionally inverted,
+  and tapping the array preview turns it to face you. A **Bad Apple!!**
+  patch node outputs the current frame to any patch as a texture (looping
+  when no deck is playing it).
+  Design notes: `plans/bad-apple.md`.
 - **Patches (early)**: a node-graph alternative to the layer stack — wire
   generators (including Coordinate, Feedback, Perlin noise with 1-8
   harmonics in Smooth, Billowy or Ridged styles, and Full random field:
@@ -456,8 +475,11 @@ draws (it swallows pan gestures), a drag anywhere else scrolls to the controls b
   the Gate machine writes it into the field (transcribe.cpp with Parakeet
   English on the CPU, Silero to cut silence; the 730 MB model downloads to
   `speech-models/` beside `config.json` on first use). Browsers open the mic
-  only on HTTPS pages or on the Gate machine itself, so on a phone over the
-  plain LAN address the keyboard's own dictation mic does that job. See
+  only on HTTPS pages or on the Gate machine itself: admin phones get it
+  through the console's HTTPS name (a proxy on the Gate machine in front of
+  its proxied console port, `docs/public-deploy.md`; the Admin QR uses it once
+  Settings → Access → Console URL is set). Over the plain LAN address the
+  keyboard's own dictation mic does that job. See
   `plans/live-patches-and-ai.md`.
 - **Legacy RGB archive**: open individual Uprising `.eg.data` RGB recordings or
   index an entire `Uprising-Data` checkout. Playback streams one 64×378 frame at a

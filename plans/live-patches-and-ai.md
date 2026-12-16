@@ -81,6 +81,12 @@ where this plan says otherwise.
 - 2026-12-14: Claude, not Codex, for the agents. When the Gate machine is
   online the user says so, and the API key goes onto it over
   `ssh empyreangate` into `anthropic-key` beside its `config.json`.
+- 2026-12-16: the console's HTTPS name is **app.empyreangate.org**, with
+  split DNS: at the venue a local override points it at the show machine,
+  where Caddy gets its certificate over DNS-01 through Cloudflare; from
+  outside it needs basic access controls and limits (user's words). Built
+  as a third, proxy-only console port (`server.proxied_port`, 9522), so the
+  operator port keeps refusing proxies.
 
 ## Target model
 
@@ -337,8 +343,16 @@ offer the same tools with the same names, schemas and descriptions.
 - Voice: browsers open the mic only in a secure context (HTTPS or
   localhost). Admin phones reach the gate over plain http://10.255.x.x,
   so there the 🎤 shows a note and the keyboard's own dictation mic does
-  the job; the 🎤 works on the Gate machine, and on phones once the
-  operator UI is served over HTTPS (open question 1).
+  the job; the 🎤 works on the Gate machine, and on phones through the
+  console's HTTPS name (app.empyreangate.org, below).
+- The proxied console port re-addresses each request to the client the
+  proxy names, so every loopback check in `server.rs` sees a phone. Checked
+  live on noook (debug build, 2026-12-16): /health with no proxy header 403,
+  with `X-Forwarded-For: 10.255.4.20` 204, with `X-Forwarded-For:
+  127.0.0.1` 403; over its WS the join token gives `role admin=false`, the
+  admin token `admin=true`, and neither gets the admin token in its config;
+  the operator port still 403s a proxied request and gives loopback the
+  operator.
 - Voice measured on noook (debug build, CPU): the 731 MB model downloaded
   in 109 s, loaded in under 1 s, and a 5 s TTS clip ("Make the spiral
   slower, and more blue at the edges.") came back word for word in 1.5 s.
@@ -445,13 +459,32 @@ offer the same tools with the same names, schemas and descriptions.
       write-only on the Gate machine; caps). React Aria fields. Layout gate
       covers the drawer on all 8 viewports.
 
+- [x] 2026-12-16: the proxied console port (`proxied_server.rs`, 3 tests)
+      and Settings → Access → Console URL, which the Admin QR uses;
+      `docs/public-deploy.md` "The console over HTTPS". Backend (488) tests
+      pass.
+
+## app.empyreangate.org (infra; each step needs the user's yes)
+
+1. [ ] ops: `app.empyreangate.org` on the `empyreangate` tunnel →
+   `http://127.0.0.1:9522`, with Cloudflare Access (a `Console` policy).
+   Staged for a yes; `cloudflare/config/projects/empyreangate.yaml` has
+   another thread's uncommitted edit, so it goes on its own ops branch.
+2. [ ] The user creates an account-owned Cloudflare token for the show
+   machine's Caddy: Zone → DNS → Edit, zone empyreangate.org only.
+3. [ ] Show machine (offline until the user says so), over
+   `ssh empyreangate`: Caddy with the caddy-dns/cloudflare module as a
+   Windows service, the Caddyfile from `docs/public-deploy.md`, the token
+   in its service environment, inbound TCP 443 on the Private profile.
+4. [ ] The user, at the venue: the local DNS override for
+   app.empyreangate.org → the show machine's LAN address.
+5. [ ] Settings → Access → Console URL `https://app.empyreangate.org` on
+   the Gate; check the 🎤 from a phone on the venue Wi-Fi and from outside.
+
 ## Open questions
 
-1. Serve the operator UI over HTTPS on the venue LAN, so the 🎤 works on
-   admin phones? It needs a hostname and a certificate (DNS-01, as
-   `docs/public-deploy.md` does for the public floor) and is an infra
-   change. Recommendation: yes, the same way as the public floor, when you
-   pick the hostname.
+1. Who gets through Cloudflare Access to the console from outside?
+   Recommendation: the same addresses as dev.empyreangate.org's Crew.
 
 ## Things not to do
 

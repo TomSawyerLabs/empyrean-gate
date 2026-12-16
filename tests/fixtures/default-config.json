@@ -38,7 +38,9 @@
     "wifi_password": "",
     "wifi_security": "WPA",
     "preview_fps_cap": 60,
-    "refuse_proxied": true
+    "refuse_proxied": true,
+    "proxied_port": 9522,
+    "console_url": ""
   },
   "public": {
     "enabled": false,

@@ -373,7 +373,15 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
   const [access, setAccess] = useState<"guest" | "admin" | "public">(publicUrl ? "public" : "guest");
   const token = access === "admin" && adminToken ? adminToken : config?.server.join_token ?? "";
   const port = config?.server.port ?? 9520;
-  const url = access === "public" && publicUrl ? publicUrl : `http://${chosen}:${port}/?join=${token}`;
+  // Admins get the console's HTTPS name once it exists: a phone's browser only
+  // lets a secure page use the mic (the Agents drawer's 🎤).
+  const consoleUrl = config?.server.console_url ?? "";
+  const url =
+    access === "public" && publicUrl
+      ? publicUrl
+      : access === "admin" && consoleUrl
+        ? `${consoleUrl}/?join=${token}`
+        : `http://${chosen}:${port}/?join=${token}`;
   // The Wi-Fi code sits beside the join code, well apart, each under a big
   // numbered heading — a phone camera must never see both at once.
   const wifi = config?.server.wifi_qr_enabled && config.server.wifi_ssid ? config.server : null;
@@ -466,7 +474,7 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
           )}
           <section className="connect-code">
             {wifi && <h3>2 · Open the show</h3>}
-            {chosen || access === "public" ? (
+            {chosen || access === "public" || (access === "admin" && consoleUrl) ? (
               <img
                 className="qr"
                 src={`${client.httpBase}/qr.svg?data=${encodeURIComponent(url)}`}
