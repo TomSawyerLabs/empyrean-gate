@@ -87,6 +87,9 @@ where this plan says otherwise.
   outside it needs basic access controls and limits (user's words). Built
   as a third, proxy-only console port (`server.proxied_port`, 9522), so the
   operator port keeps refusing proxies.
+- 2026-12-16: Cloudflare Access for app.empyreangate.org uses the same Crew
+  list as dev.empyreangate.org for now; the user wants to open it up later.
+  The ops change got a yes.
 
 ## Target model
 
@@ -467,9 +470,12 @@ offer the same tools with the same names, schemas and descriptions.
 ## app.empyreangate.org (infra; each step needs the user's yes)
 
 1. [ ] ops: `app.empyreangate.org` on the `empyreangate` tunnel →
-   `http://127.0.0.1:9522`, with Cloudflare Access (a `Console` policy).
-   Staged for a yes; `cloudflare/config/projects/empyreangate.yaml` has
-   another thread's uncommitted edit, so it goes on its own ops branch.
+   `http://127.0.0.1:9522`, with Cloudflare Access (the Crew list) and
+   `acme-challenge: caddy on empyreangate` so sync leaves Caddy's TXT alone.
+   Committed on ops branch `empyreangate-app` (worktree
+   `~/.t3/worktrees/ops/empyreangate-app`), dry-run: 3 to create, 0 to
+   update or delete. Pushing it to ops master applies it; that push needs
+   its own yes (ops CLAUDE.md).
 2. [ ] The user creates an account-owned Cloudflare token for the show
    machine's Caddy: Zone → DNS → Edit, zone empyreangate.org only.
 3. [ ] Show machine (offline until the user says so), over
@@ -483,8 +489,7 @@ offer the same tools with the same names, schemas and descriptions.
 
 ## Open questions
 
-1. Who gets through Cloudflare Access to the console from outside?
-   Recommendation: the same addresses as dev.empyreangate.org's Crew.
+None open.
 
 ## Things not to do
 
