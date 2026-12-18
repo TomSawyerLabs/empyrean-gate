@@ -469,13 +469,13 @@ offer the same tools with the same names, schemas and descriptions.
 
 ## app.empyreangate.org (infra; each step needs the user's yes)
 
-1. [ ] ops: `app.empyreangate.org` on the `empyreangate` tunnel →
+1. [x] ops: `app.empyreangate.org` on the `empyreangate` tunnel →
    `http://127.0.0.1:9522`, with Cloudflare Access (the Crew list) and
    `acme-challenge: caddy on empyreangate` so sync leaves Caddy's TXT alone.
    Committed on ops branch `empyreangate-app` (worktree
    `~/.t3/worktrees/ops/empyreangate-app`), dry-run: 3 to create, 0 to
-   update or delete. Pushing it to ops master applies it; that push needs
-   its own yes (ops CLAUDE.md).
+   update or delete. Applied 2026-12-18 as ops `44b57eea` (Cloudflare run
+   50276686922): `/health` now answers 302 to the Access login.
 2. [ ] The user creates an account-owned Cloudflare token for the show
    machine's Caddy: Zone → DNS → Edit, zone empyreangate.org only.
 3. [ ] Show machine (offline until the user says so), over
