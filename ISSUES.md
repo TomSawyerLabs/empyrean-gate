@@ -116,3 +116,22 @@ on 2026-10-17 (ports now carry their shape in `aria-label`); the rest remain.
   change scenes by hand while it runs; watch the game through the handoff.
 - **Why it matters:** the game, which should sit unchanged over whatever
   the scene does, dips toward black for the handoff's length.
+
+## Each debug build of `empyrean_gate_lib` keeps a 3 GB copy in the build dir
+
+- **What I saw:** the cargo build dir of the main checkout held 30 unit
+  directories for `empyrean-gate` (`debug/build/empyrean-gate/<hash>/`), 17 GB
+  in all, and the build dirs of four other checkouts and worktrees held 5.7 to
+  21 GB each, filling C: on 2026-12-16. One unit's `out/` alone is 3.0 GB:
+  `empyrean_gate_lib.lib` 2.1 GB, `libempyrean_gate_lib.rlib` 0.8 GB,
+  `empyrean_gate_lib.pdb` 0.2 GB, plus the `.dll`. `src-tauri/Cargo.toml`
+  builds the lib as `["staticlib", "cdylib", "rlib"]`. Seen 2026-12-17 while
+  clearing disk space; the machine-wide prune now caps all build dirs at 40 GB,
+  so a few Empyrean builds take most of that budget.
+- **How to reproduce:** run `cargo build` in `src-tauri`, then list
+  `debug/build/empyrean-gate/*/out` in the workspace's build dir (`build-dir`
+  in `~/.cargo/config.toml`) with sizes; build again with different features
+  or from a worktree and count the unit directories.
+- **Why it matters:** every checkout and every feature combination adds about
+  3 GB for this one crate, so Empyrean work fills the disk fastest, and the
+  40 GB cap evicts other projects' dependencies to make room for it.
