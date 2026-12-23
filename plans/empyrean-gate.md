@@ -1077,7 +1077,7 @@ The patch is confirmed independently of the screenshot it was derived from.
   `node ~/.claude/bin/cpu-slots.mjs run --slots 4 --label "empyrean cargo" -- cargo …`
   (2 slots for vite, 1 per spare app instance). Don't build while `tauri dev` runs —
   it also relinks the same exe (see the dev-app crash gotcha above).
-- Cross-compiling on sentinel: evaluated 2026-08-19, declined — Tauri Linux→Windows
+- Cross-compiling release builds on sentinel (checks are fine, see `CLAUDE.md`): evaluated 2026-08-19, declined — Tauri Linux→Windows
   cross builds are fragile; CI artifacts are the remote release builder; sccache (cache
   on sentinel) is the approved-if-wanted accelerator for cold local builds.
 

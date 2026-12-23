@@ -4,17 +4,18 @@ The README is the project documentation; read its Development section first.
 
 ## Verifying Rust changes
 
-The Rust toolchain works locally. Verify Rust changes here before committing instead of
-letting them ride on the CI Checks run:
+Verify Rust changes before committing instead of letting them ride on the CI Checks run.
+Compile on the Linux build host with `rbuild` (the `sentinel-build` skill), from the repo root:
 
 ```sh
-cd src-tauri
-cargo check --all-targets
-cargo test --lib
+rbuild -- 'mkdir -p dist && cd src-tauri && PATH=/usr/lib/llvm-21/bin:$PATH XWIN_ACCEPT_LICENSE=true cargo xwin check --locked --all-targets --target x86_64-pc-windows-msvc'
+rbuild -- 'cd crates && cargo test'
 ```
 
-`cargo test --bin engine-smoke` also runs locally. Debug builds take about a minute
-incrementally.
+The app is checked for Windows there because the host has no GTK, webkit2gtk, D-Bus or ALSA:
+a plain `cargo check` in `src-tauri` fails. For the same reason the app's own tests run on
+this machine, in `src-tauri`: `cargo test --lib`, and `cargo test --bin engine-smoke`. Without
+`rbuild`, run everything here: `cargo check --all-targets` takes about a minute incrementally.
 
 The repo does not conform to default `cargo fmt` or `clippy`, and neither is enforced. Don't
 reformat or lint-fix code you didn't otherwise change.
